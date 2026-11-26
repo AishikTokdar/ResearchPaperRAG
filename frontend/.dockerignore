@@ -11,6 +11,8 @@
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
+**/.local
+**/.scratch
 **/faiss_index
 **/uploads
 **/documents
