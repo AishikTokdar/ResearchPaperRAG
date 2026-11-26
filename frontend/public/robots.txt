@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /ask
+Disallow: /upload
+Disallow: /health
+Disallow: /status
+Disallow: /models
+Disallow: /runtime-summary
+Disallow: /pipeline-info
+Disallow: /openapi.json
