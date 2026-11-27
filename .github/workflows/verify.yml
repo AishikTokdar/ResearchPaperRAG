@@ -40,6 +40,7 @@ jobs:
           npm audit
           npm --prefix frontend audit --workspaces=false
           npm run build
+          npm --prefix frontend run build
       - name: Install browser test tool
         run: |
           npm --prefix frontend install --no-save --package-lock=false playwright@1.65.1

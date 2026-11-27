@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
     preview: { proxy: apiProxy },
     build: {
       outDir: "dist",
-      emptyOutDir: false,
+      emptyOutDir: true,
       sourcemap: false,
       target: "es2020",
       minify: "esbuild",
