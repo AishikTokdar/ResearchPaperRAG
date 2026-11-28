@@ -15,7 +15,7 @@ from ..config import (
 )
 from ..models.schemas import RuntimeProviderRow, RuntimeSummaryResponse
 from ..services.model_health import get_provider_status
-from ..services.usage_counters import read_counters
+from ..services.usage_counters import read_usage_totals
 
 router = APIRouter(tags=["Runtime Summary & Metrics"])
 
@@ -25,7 +25,6 @@ _PROVIDER_LABELS: dict[str, str] = {
     "openai": "OpenAI",
     "gemini": "Google Gemini",
     "huggingface": "Hugging Face",
-    "sambanova": "SambaNova",
 }
 
 
@@ -71,7 +70,7 @@ def runtime_summary() -> RuntimeSummaryResponse:
     else:
         overall = "ok" if (working_n > 0 or partial_n > 0) else "error"
 
-    total_pdf, total_chats = read_counters()
+    usage = read_usage_totals()
 
     return RuntimeSummaryResponse(
         status=overall,
@@ -89,6 +88,7 @@ def runtime_summary() -> RuntimeSummaryResponse:
         rate_limit_ask_per_minute=settings.rate_limit_ask_per_minute,
         max_vector_sessions=settings.max_vector_sessions,
         faiss_session_max_age_days=settings.faiss_session_max_age_days,
-        total_pdf_uploads=total_pdf,
-        total_chat_completions=total_chats,
+        total_pdf_uploads=usage["pdf_uploads"],
+        total_chat_completions=usage["chat_completions"],
+        total_research_reports=usage["research_reports"],
     )

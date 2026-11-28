@@ -1,4 +1,4 @@
-"""Persist aggregate PDF upload and successful chat counts (JSON next to FAISS dir)."""
+"""Persist aggregate backend usage in a JSON file next to the FAISS index."""
 
 from __future__ import annotations
 
@@ -7,9 +7,12 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
+Counter = Literal["pdf_uploads", "chat_completions", "research_reports"]
+_COUNTERS: tuple[Counter, ...] = ("pdf_uploads", "chat_completions", "research_reports")
 
 
 def _counter_path() -> Path:
@@ -20,53 +23,56 @@ def _counter_path() -> Path:
     return root / "usage_counters.json"
 
 
-def _read_pair(path: Path) -> tuple[int, int]:
-    if not path.is_file():
-        return (0, 0)
+def _read_totals(path: Path) -> dict[Counter, int]:
+    totals: dict[Counter, int] = dict.fromkeys(_COUNTERS, 0)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return (
-            max(0, int(data.get("pdf_uploads", 0))),
-            max(0, int(data.get("chat_completions", 0))),
-        )
-    except (OSError, ValueError, TypeError):
-        return (0, 0)
+    except (FileNotFoundError, ValueError):
+        return totals
+    if isinstance(data, dict):
+        for name in _COUNTERS:
+            try:
+                totals[name] = max(0, int(data.get(name, 0)))
+            except (ValueError, TypeError, OverflowError):
+                continue
+    return totals
 
 
-def _write_pair(path: Path, pdf_uploads: int, chat_completions: int) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    body = json.dumps(
-        {"pdf_uploads": pdf_uploads, "chat_completions": chat_completions},
-        separators=(",", ":"),
-    )
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(body, encoding="utf-8")
-    os.replace(tmp, path)
+def read_usage_totals() -> dict[Counter, int]:
+    try:
+        path = _counter_path()
+        with _lock:
+            return _read_totals(path)
+    except OSError:
+        logger.warning("Usage counter persistence is unavailable")
+        return dict.fromkeys(_COUNTERS, 0)
 
 
 def read_counters() -> tuple[int, int]:
+    totals = read_usage_totals()
+    return totals["pdf_uploads"], totals["chat_completions"]
+
+
+def _increment(name: Counter) -> None:
     try:
         path = _counter_path()
         with _lock:
-            return _read_pair(path)
-    except OSError:
-        logger.warning("Usage counter persistence is unavailable")
-        return (0, 0)
-
-
-def _increment(upload: bool) -> None:
-    try:
-        path = _counter_path()
-        with _lock:
-            pdf, chats = _read_pair(path)
-            _write_pair(path, pdf + int(upload), chats + int(not upload))
+            totals = _read_totals(path)
+            totals[name] += 1
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(totals, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, path)
     except OSError:
         logger.warning("Usage counter persistence is unavailable")
 
 
 def increment_pdf_uploads() -> None:
-    _increment(True)
+    _increment("pdf_uploads")
 
 
 def increment_chat_completions() -> None:
-    _increment(False)
+    _increment("chat_completions")
+
+
+def increment_research_reports() -> None:
+    _increment("research_reports")

@@ -109,6 +109,7 @@ class RuntimeSummaryResponse(BaseModel):
     faiss_session_max_age_days: int = 0
     total_pdf_uploads: int = 0
     total_chat_completions: int = 0
+    total_research_reports: int = 0
 
 
 class ErrorResponse(BaseModel):

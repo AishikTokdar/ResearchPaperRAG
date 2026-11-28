@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ResearchPaperRAG Backend</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --canvas: #f2f4f8;
+      --paper: #ffffff;
+      --ink: #172339;
+      --muted: #53637b;
+      --line: #dce3ed;
+      --accent: #253eaa;
+      --accent-tint: #eef0ff;
+      --good: #17634b;
+      --good-bg: #e6f5ee;
+      --warn: #764608;
+      --warn-bg: #fff0d7;
+      --bad: #a32d3f;
+      --bad-bg: #fcebef;
+      --hero: #182647;
+      --hero-end: #253663;
+      --hero-text: #f5f7ff;
+      --hero-muted: #c8d4f2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #111722;
+        --paper: #1a2230;
+        --ink: #edf1ff;
+        --muted: #abbad1;
+        --line: #354156;
+        --accent: #b2c2ff;
+        --accent-tint: #282f4f;
+        --good: #a1e2c4;
+        --good-bg: #213d34;
+        --warn: #f4cb87;
+        --warn-bg: #42351f;
+        --bad: #ffb0bb;
+        --bad-bg: #472737;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    main { width: min(100% - 2rem, 68rem); margin: clamp(1rem, 5vw, 3.5rem) auto; }
+    h1, h2, p, dl, dd { margin: 0; }
+    a { color: inherit; }
+    a:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+    .hero {
+      padding: clamp(1.3rem, 4vw, 2.8rem);
+      border-radius: 1rem;
+      color: var(--hero-text);
+      background:
+        repeating-linear-gradient(135deg, transparent 0 24px, #dce5ff0d 24px 25px),
+        linear-gradient(115deg, var(--hero), var(--hero-end));
+    }
+    .hero h1 {
+      margin: 1rem 0 .5rem;
+      max-width: 32rem;
+      font-size: clamp(1.9rem, 5.5vw, 3.5rem);
+      line-height: 1.06;
+      letter-spacing: -.045em;
+    }
+    .hero p { color: var(--hero-muted); }
+    .pill {
+      display: inline-flex;
+      align-items: baseline;
+      gap: .45rem;
+      width: fit-content;
+      padding: .25rem .65rem;
+      border-radius: .5rem;
+      background: var(--canvas);
+      color: var(--muted);
+      font-size: .8rem;
+      font-weight: 650;
+    }
+    .pill::before {
+      content: "";
+      width: .4rem;
+      height: .4rem;
+      flex: 0 0 .4rem;
+      border-radius: 50%;
+      background: currentColor;
+      align-self: center;
+    }
+    .pill.good { background: var(--good-bg); color: var(--good); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .pill.bad { background: var(--bad-bg); color: var(--bad); }
+    .hero .pill { background: #d5f4e4; color: #175639; }
+    nav { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.35rem; }
+    nav a, .refresh {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.5rem;
+      padding: .45rem .8rem;
+      border: 1px solid currentColor;
+      border-radius: .5rem;
+      font-size: .85rem;
+      font-weight: 650;
+      text-decoration: none;
+    }
+    nav a { border-color: #a6b7e473; }
+    nav .primary { background: #eef2ff; border-color: #eef2ff; color: #172754; }
+    nav a:hover, .refresh:hover { text-decoration: underline; text-underline-offset: .2em; }
+    section { min-width: 0; }
+    .section-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .6rem;
+      margin-bottom: .8rem;
+    }
+    h2 { font-size: 1.15rem; line-height: 1.3; letter-spacing: -.015em; }
+    .usage { margin-top: clamp(1.5rem, 4vw, 2.4rem); }
+    .refresh { color: var(--accent); border-color: var(--line); background: var(--paper); }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+    .card, .panel {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: .8rem;
+    }
+    .card { padding: 1rem; }
+    .card dt, .runtime dt, .note, thead { color: var(--muted); font-size: .85rem; }
+    .card dd {
+      margin-top: .35rem;
+      font-size: clamp(1.5rem, 4vw, 2.3rem);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -.05em;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .card:first-child { background: var(--accent-tint); }
+    .card:first-child dd { color: var(--accent); }
+    .note { margin-top: .7rem; }
+    .panels {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: .75rem;
+      margin-top: 1.5rem;
+      align-items: start;
+    }
+    .panel { padding: clamp(.9rem, 3vw, 1.35rem); }
+    .panel h2 { margin-bottom: .7rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { border-bottom: 1px solid var(--line); padding: .65rem .35rem; }
+    th:first-child { padding-left: 0; }
+    th:last-child, td:last-child { padding-right: 0; }
+    tbody th { font-weight: 600; }
+    tbody tr:last-child > * { border-bottom: 0; }
+    .runtime dl > div { padding: .65rem 0; border-top: 1px solid var(--line); }
+    .runtime dd { margin-top: .15rem; overflow-wrap: anywhere; font-weight: 600; }
+    code { color: var(--accent); font-size: .95em; }
+    @media (max-width: 46rem) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .panels { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <span class="pill">API running</span>
+      <h1>ResearchPaperRAG Backend</h1>
+      <p>Backend for academic search, PDF chat, and cited research reports.</p>
+      <nav aria-label="Backend links">
+        <a class="primary" href="docs">API docs</a>
+        <a href="health">Health check</a>
+        <a href="runtime-summary">Runtime JSON</a>
+      </nav>
+    </header>
+
+    <section class="usage" aria-labelledby="usage">
+      <div class="section-heading">
+        <h2 id="usage">Instance usage</h2>
+        <a class="refresh" href="./">Refresh metrics</a>
+      </div>
+      <dl class="metrics">
+        <div class="card"><dt>Research reports</dt><dd>$research_reports</dd></div>
+        <div class="card"><dt>PDF chat uploads</dt><dd>$pdf_uploads</dd></div>
+        <div class="card"><dt>PDF chat answers</dt><dd>$chat_completions</dd></div>
+        <div class="card"><dt>Providers ready</dt><dd>$ready_providers</dd></div>
+      </dl>
+      <p class="note">Report totals include reports with limited evidence. Counts may reset if instance storage is replaced.</p>
+    </section>
+
+    <div class="panels">
+      <section class="panel" aria-labelledby="provider-heading">
+        <h2 id="provider-heading">Model providers</h2>
+        <table>
+          <thead><tr><th scope="col">Provider</th><th scope="col">Status</th></tr></thead>
+          <tbody>$providers</tbody>
+        </table>
+        <p class="note">Status reflects configuration and recent errors. This page makes no model requests.</p>
+      </section>
+
+      <section class="panel runtime" aria-labelledby="runtime">
+        <h2 id="runtime">Runtime</h2>
+        <dl>
+          <div><dt>Default model</dt><dd><code>$default_model</code></dd></div>
+          <div><dt>Embeddings</dt><dd>$embedding_mode</dd></div>
+          <div><dt>API version</dt><dd>$app_version</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
