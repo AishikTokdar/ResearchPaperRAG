@@ -5,6 +5,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from contextvars import copy_context
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -12,11 +13,12 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, AIMessageChunk
 
-from app.config import get_settings
+from app.config import AI_PROVIDERS, get_settings
 from app.main import create_app
 from app.services.evidence import format_evidence, ground_answer
-from app.services.llm_service import LLMService
+from app.services.llm_service import GenerationBlocked, LLMService, report_generation_budget
 
 
 class ClaimSupportTests(unittest.TestCase):
@@ -54,6 +56,21 @@ class ClaimSupportTests(unittest.TestCase):
         uncited = "Dataset A measured 40% accuracy. Dataset B measured 90% accuracy [E2]."
         self.assertIn("cannot verify", ground_answer(uncited, citations, docs))
 
+    def test_every_citation_in_a_cluster_must_support_a_claim(self):
+        docs = [Document(page_content="The study measured rainfall."),
+                Document(page_content="The study measured wind speed."),
+                Document(page_content="The study measured rainfall.")]
+        citations = format_evidence(docs)[1]
+        self.assertIn("cannot verify", ground_answer(
+            "The study measured rainfall [E1] [E2].", citations, docs))
+        self.assertNotIn("cannot verify", ground_answer(
+            "The study measured rainfall [E1] [E3].", citations, docs))
+
+    def test_cited_hybrid_background_must_still_be_grounded(self):
+        answer = "## Background knowledge\nThe treatment improved accuracy [E1]."
+        self.assertIn("cannot verify", ground_answer(
+            answer, self.citations, self.docs, allow_background=True))
+
     def test_metadata_only_cannot_establish_factual_source_content(self):
         docs = [Document(page_content="A treatment cured all disease.",
                          metadata={"evidence_scope": "metadata_only"})]
@@ -68,6 +85,76 @@ class ClaimSupportTests(unittest.TestCase):
 
 
 class OutputBoundaryTests(unittest.TestCase):
+    def test_private_key_material_is_removed_from_model_inputs_and_outputs(self):
+        service = LLMService()
+        provider = AI_PROVIDERS["gemini"]
+        model = provider.models[0]
+        key_type = "PRIVATE KEY"
+        secret = f"-----BEGIN {key_type}-----\nsynthetic test material\n-----END {key_type}-----"
+        client = MagicMock()
+        client.invoke.return_value = AIMessage(content=f"Report excerpt: {secret}")
+        with (
+            patch.object(service, "_attempts", return_value=iter([(provider, model, "key", 10, "signature", 1)])),
+            patch.object(service, "_build_llm_with_key", return_value=client),
+        ):
+            answer, _, _ = service.generate_text("system", f"Question {secret}", secret, model, "chat", 100)
+        self.assertNotIn("synthetic test material", answer)
+        self.assertEqual(answer, "Report excerpt: [credential removed]")
+        self.assertNotIn("synthetic test material", client.invoke.call_args.args[0][1].content)
+
+    def test_upstream_safety_stop_is_terminal_for_sync_and_streaming_calls(self):
+        service = LLMService()
+        provider = AI_PROVIDERS["gemini"]
+        model = provider.models[0]
+        attempts = [(provider, model, "key", 10, "signature", i) for i in (1, 2)]
+        blocked = {"finish_reason": "content_filter"}
+        client = MagicMock()
+        client.invoke.return_value = AIMessage(content="Partial text", response_metadata=blocked)
+        with (
+            patch.object(service, "_attempts", return_value=iter(attempts)),
+            patch.object(service, "_build_llm_with_key", return_value=client) as build,
+        ):
+            with self.assertRaises(GenerationBlocked):
+                service.generate_text("system", "question", "evidence", model, "chat", 100)
+            build.assert_called_once()
+
+        async def stream(*args, **kwargs):
+            yield AIMessageChunk(content="Partial text", response_metadata=blocked)
+
+        async def run():
+            client.astream = stream
+            with (
+                patch.object(service, "_attempts", return_value=iter(attempts)),
+                patch.object(service, "_build_llm_with_key", return_value=client) as build,
+            ):
+                with self.assertRaises(GenerationBlocked):
+                    async for event in service.stream_answer_with_failover(
+                        "question", [Document(page_content="Source sentence.")], model
+                    ):
+                        self.fail(f"Unexpected output: {event}")
+                build.assert_called_once()
+
+        asyncio.run(run())
+
+    def test_provider_pinning_and_report_budget_defaults(self):
+        service = LLMService()
+        service.settings = get_settings().model_copy(update={"llm_allow_cross_provider_fallback": False})
+        model = AI_PROVIDERS["gemini"].models[0]
+        with patch.object(service, "_resolve_llm_api_keys", return_value=["configured"]):
+            self.assertEqual({provider.name for provider, _ in service._llm_attempt_sequence(model)}, {"gemini"})
+            service.settings.llm_allow_cross_provider_fallback = True
+            self.assertIn("groq", {provider.name for provider, _ in service._llm_attempt_sequence(model)})
+        with patch.object(get_settings(), "llm_report_max_calls", 1), report_generation_budget():
+            self.assertGreater(service._budgeted_timeout(10), 0)
+            self.assertEqual(service._budgeted_timeout(10), 0)
+        self.assertEqual(service._budgeted_timeout(10), 10)
+
+    def test_cancelled_report_closes_budget_in_an_already_dispatched_worker(self):
+        service = LLMService()
+        with report_generation_budget():
+            worker = copy_context()
+        self.assertEqual(worker.run(service._budgeted_timeout, 10), 0)
+
     def test_rejected_raw_tokens_never_leave_chat_service(self):
         service = LLMService()
 
@@ -220,12 +307,15 @@ class GradioSecurityTests(unittest.TestCase):
 
     def test_gradio_uses_grounded_completion_and_fails_on_missing_completion(self):
         class Pipeline:
-            def __init__(self, *args):
+            def __init__(self, failed_agent):
+                self.failed_agent = failed_agent
                 self.retrieval_k = 4
                 (self.extractor, self.analyzer, self.preprocessor, self.optimizer,
                  self.validator, self.assembler) = range(6)
 
             def _step(self, agent, value, context, results):
+                if self.failed_agent is not None and agent == getattr(self, self.failed_agent):
+                    return False, None, 0, "Internal failure"
                 if agent == self.optimizer:
                     value = ("q", [])
                 elif agent == self.assembler:
@@ -234,21 +324,31 @@ class GradioSecurityTests(unittest.TestCase):
                     value = []
                 return True, value, 0, None
 
-        async def run(complete):
+        async def run(complete, failed_agent=None):
             async def provider(**kwargs):
                 yield {"type": "token", "content": "Old raw answer."}
                 if complete:
                     yield {"type": "complete", "answer": "Grounded final answer.", "model_used": "fixture"}
-            with patch.object(self.ui, "AgentPipeline", Pipeline), \
+            with patch.object(self.ui, "AgentPipeline", return_value=Pipeline(failed_agent)), \
                  patch.object(self.ui, "vector_registry") as registry, \
                  patch.object(self.ui.llm_service, "stream_answer_with_failover", provider), \
-                 patch.object(self.ui, "increment_chat_completions"):
+                 patch.object(self.ui, "increment_chat_completions") as count, \
+                 patch.object(self.ui.logger, "exception"):
                 registry.get_or_create.return_value.is_ready = True
-                return [event async for event in self.ui._stream_chat_response_pairs(
+                events = [(str(history), status) async for history, status, _ in self.ui._stream_chat_response_pairs(
                     "q", self.ui.ALL_MODEL_CHOICES[0], "Strict", False, [], str(uuid4()))]
+                return events, count.call_count
 
-        self.assertEqual(asyncio.run(run(True))[-1][0][-1][1], "Grounded final answer.")
-        self.assertNotIn("Old raw answer", asyncio.run(run(False))[-1][0][-1][1])
+        events, count = asyncio.run(run(True))
+        self.assertIn("Grounded final answer.", events[-1][0])
+        self.assertEqual(count, 1)
+        for complete, failed_agent in ((False, None), (True, "validator"), (True, "assembler")):
+            with self.subTest(complete=complete, failed_agent=failed_agent):
+                events, count = asyncio.run(run(complete, failed_agent))
+                self.assertNotIn("Old raw answer", str(events))
+                self.assertNotIn("Grounded final answer.", str(events))
+                self.assertIn("could not be completed", events[-1][1])
+                self.assertEqual(count, 0)
 
 
 if __name__ == "__main__":

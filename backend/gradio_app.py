@@ -379,11 +379,7 @@ async def _stream_chat_response_pairs(
             model=model,
             hybrid_mode=hybrid_mode,
         ):
-            if event.get("type") == "token":
-                accumulated_answer += event.get("content", "")
-                current_history[-1] = (q, accumulated_answer)
-                yield current_history, "Streaming response tokens...", session_id
-            elif event.get("type") == "complete":
+            if event.get("type") == "complete":
                 accumulated_answer = event["answer"]
                 completed = True
                 model_used = event.get("model_used")
@@ -398,6 +394,8 @@ async def _stream_chat_response_pairs(
             pipeline.validator, accumulated_answer, context, results
         )
         total_ms += ms
+        if not ok:
+            raise RuntimeError("Answer validation failed")
 
         yield (
             current_history,
@@ -406,6 +404,8 @@ async def _stream_chat_response_pairs(
         )
         ok, assembled, ms, err = pipeline._step(pipeline.assembler, validated, context, results)
         total_ms += ms
+        if not ok:
+            raise RuntimeError("Answer assembly failed")
 
         increment_chat_completions()
 
@@ -602,7 +602,7 @@ def create_gradio_app() -> gr.Blocks:
                             value=settings.default_model,
                             allow_custom_value=False,
                             label="Select AI Model",
-                            info="Supports OpenRouter, Gemini, Groq & SambaNova free-tier models.",
+                            info="Free-tier models from Gemini, Groq, and OpenRouter, subject to provider quotas.",
                         )
                         knowledge_mode_radio = gr.Radio(
                             choices=[

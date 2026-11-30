@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from pydantic import AliasChoices, Field, computed_field, model_validator
+from pydantic import AliasChoices, Field, SecretStr, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -105,7 +105,6 @@ class Settings(BaseSettings):
 
     default_model: str = DEFAULT_MODEL
     default_provider: str = DEFAULT_PROVIDER
-    allow_credit_providers: bool = False
     temperature: float = 0.0
     max_tokens: int = 2048
 
@@ -120,6 +119,9 @@ class Settings(BaseSettings):
     llm_max_attempts: int = Field(default=3, ge=1, le=6)
     llm_timeout_seconds: float = Field(default=45, ge=1, le=120)
     llm_request_deadline_seconds: float = Field(default=60, ge=1, le=180)
+    llm_allow_cross_provider_fallback: bool = False
+    llm_report_max_calls: int = Field(default=12, ge=1, le=36)
+    llm_report_deadline_seconds: float = Field(default=150, ge=5, le=600)
     max_concurrent_requests: int = Field(default=4, ge=1, le=32)
     max_pdf_pages: int = Field(default=200, ge=1, le=1000)
     pdf_memory_limit_mb: int = Field(default=512, ge=128, le=4096)
@@ -128,6 +130,8 @@ class Settings(BaseSettings):
     trusted_proxy_ips: str = ""
     allowed_hosts: str = "localhost,127.0.0.1,[::1],testserver"
     telemetry_tunnel_dsn: str | None = None
+    openalex_api_key: SecretStr | None = None
+    semantic_scholar_api_key: SecretStr | None = None
 
     faiss_persist_dir: str = "faiss_index"
     max_vector_sessions: int = Field(default=64, ge=4, le=10_000)
@@ -159,8 +163,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def migrate_retired_default(self) -> "Settings":
-        provider = AI_PROVIDERS.get(self.default_provider)
-        if provider is not None and self.default_model not in provider.models:
+        if self.default_provider not in AI_PROVIDERS:
+            self.default_provider = DEFAULT_PROVIDER
+            self.default_model = DEFAULT_MODEL
+        provider = AI_PROVIDERS[self.default_provider]
+        if self.default_model not in provider.models:
             self.default_model = provider.models[0]
         return self
 
@@ -198,9 +205,6 @@ def get_all_provider_api_keys(provider_name: str, custom_key: str | None = None)
         add_key_str(settings.groq_api_key)
         add_key_str(os.getenv("GROQ_API_KEYS"))
         add_key_str(os.getenv("GROQ_API_KEY"))
-    elif pname == "sambanova":
-        add_key_str(os.getenv("SAMBANOVA_API_KEYS"))
-        add_key_str(os.getenv("SAMBANOVA_API_KEY"))
     elif pname == "huggingface":
         add_key_str(settings.hf_api_key)
         add_key_str(os.getenv("HF_API_KEYS"))
@@ -227,7 +231,7 @@ def get_all_groq_api_keys(custom_key: str | None = None) -> list[str]:
 
 
 def provider_is_allowed(provider: AIProvider) -> bool:
-    return provider.access_tier == "free" or get_settings().allow_credit_providers
+    return provider.access_tier == "free"
 
 
 def provider_has_credentials(provider: AIProvider) -> bool:

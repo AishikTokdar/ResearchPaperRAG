@@ -12,12 +12,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from ..config import DEFAULT_MODEL, get_settings
-from ..services.analysis_progress import prepare_analysis
+from ..services.analysis_progress import UploadedPaperError, prepare_analysis
 from ..services.gap_analyzer_engine import GapAnalyzerEngine
 from ..services.ip_rate_limit import check_ask_rate_limit, check_upload_rate_limit
+from ..services.llm_service import GenerationBlocked, report_generation_budget
 from ..services.paper_fetcher import PaperFetcher
 from ..services.request_limits import run_bounded_worker
 from ..services.research_sessions import ResearchSession, ResearchSessionRegistry
+from ..services.usage_counters import increment_research_reports
 from .upload import require_session_id
 
 logger = logging.getLogger(__name__)
@@ -61,6 +63,7 @@ class ChatFollowupRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     provider: str = Field(default="gemini", max_length=40)
     model_name: str = Field(default=DEFAULT_MODEL, max_length=150)
+    source_index_id: str | None = Field(default=None, max_length=36)
     api_key: None = None
 
 
@@ -106,7 +109,7 @@ def ingest_papers(req: IngestPapersRequest, session: ResearchSession = Depends(r
         papers_with_text = [(paper, fetcher.download_and_extract_text(paper)) for paper in selected]
         engine = GapAnalyzerEngine()
         count = engine.process_and_index_papers(papers_with_text)
-        session.engine = engine
+        session.publish_engine(engine)
         return {"status": "success", "indexed_papers_count": len(selected), "chunks_created": count}
     except HTTPException:
         raise
@@ -118,8 +121,12 @@ def ingest_papers(req: IngestPapersRequest, session: ResearchSession = Depends(r
         session.lock.release()
 
 
-def get_engine(session: ResearchSession) -> GapAnalyzerEngine:
+def get_engine(session: ResearchSession, source_index_id: str | None = None) -> GapAnalyzerEngine:
     engine = session.engine
+    if source_index_id is not None and (
+        engine is None or engine.source_index_id != source_index_id
+    ):
+        raise HTTPException(409, "This report's sources have changed. Run the analysis again.")
     if engine is None:
         raise HTTPException(400, "Load papers in this session first.")
     return engine
@@ -129,12 +136,27 @@ def get_engine(session: ResearchSession) -> GapAnalyzerEngine:
 def analyze_research_gaps(
     req: AnalyzeGapsRequest, session: ResearchSession = Depends(research_session)
 ):
-    engine = get_engine(session)
+    previous = get_engine(session)
     if not req.topic.strip():
         raise HTTPException(400, "Topic cannot be blank.")
+    engine = previous.for_new_report()
+    key, prepared_at = session.prepared_key, session.prepared_at
     try:
-        report = engine.generate_gap_report(req.topic, req.provider, req.model_name)
-        return {"topic": req.topic, "report": report}
+        with report_generation_budget() as budget:
+            report = engine.generate_gap_report(req.topic, req.provider, req.model_name)
+        if not session.replace_engine(previous, engine, key, prepared_at):
+            raise HTTPException(409, "The active research session changed. Run the analysis again.")
+        increment_research_reports()
+        return {
+            "topic": req.topic,
+            "report": report,
+            "models_used": budget.models_used,
+            "source_index_id": getattr(engine, "source_index_id", None),
+        }
+    except HTTPException:
+        raise
+    except GenerationBlocked as exc:
+        raise HTTPException(422, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     except Exception:
@@ -145,12 +167,14 @@ def analyze_research_gaps(
 
 @router.post("/api/chat/followup", dependencies=[Depends(check_ask_rate_limit)])
 def chat_followup(req: ChatFollowupRequest, session: ResearchSession = Depends(research_session)):
-    engine = get_engine(session)
+    engine = get_engine(session, req.source_index_id)
     if not req.question.strip():
         raise HTTPException(400, "Question cannot be blank.")
     try:
         answer = engine.ask_followup(req.question, req.provider, req.model_name)
         return {"question": req.question, "answer": answer}
+    except GenerationBlocked as exc:
+        raise HTTPException(422, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     except Exception:
@@ -158,12 +182,21 @@ def chat_followup(req: ChatFollowupRequest, session: ResearchSession = Depends(r
 
 
 @router.delete("/api/chat/followup", dependencies=[Depends(check_ask_rate_limit)])
-def clear_followup(session: ResearchSession = Depends(research_session)):
+def clear_followup(
+    session: ResearchSession = Depends(research_session), source_index_id: str | None = None
+):
     try:
-        get_engine(session).clear_followup()
+        get_engine(session, source_index_id).clear_followup()
         return {"status": "cleared"}
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+@router.delete("/api/research/session", dependencies=[Depends(check_ask_rate_limit)])
+def delete_research_session(session: ResearchSession = Depends(research_session)):
+    if not sessions.discard(session):
+        raise HTTPException(409, "Source preparation is still running. Try again shortly.")
+    return {"status": "deleted"}
 
 
 @router.post(
@@ -254,20 +287,27 @@ async def _analysis_events(session, papers, uploads, topic, provider, model_name
                     "message": "Request validated; preparing source documents",
                 }
             )
-            engine = await run_bounded_worker(
+            prepared = await run_bounded_worker(
                 prepare_analysis, session, papers, uploads, emit, cancelled
             )
+            engine = prepared.engine
             report = ""
             final = {}
-            async for progress in engine.stream_gap_report(topic, provider, model_name):
-                if "report" in progress:
-                    report = progress["report"]
-                    final = progress
-                await queue.put(
-                    ("progress", {key: value for key, value in progress.items() if key != "report"})
-                )
+            with report_generation_budget() as budget:
+                async with asyncio.timeout(get_settings().llm_report_deadline_seconds):
+                    async for progress in engine.stream_gap_report(topic, provider, model_name):
+                        if "report" in progress:
+                            report = progress["report"]
+                            final = progress
+                        await queue.put(
+                            ("progress", {key: value for key, value in progress.items() if key != "report"})
+                        )
             if not report.strip():
                 raise RuntimeError("Analysis finished without a report")
+            if not session.replace_engine(prepared.previous_engine, engine, prepared.key, prepared.prepared_at):
+                await queue.put(("error", {"message": "The active research session changed. Run the analysis again."}))
+                return
+            await asyncio.to_thread(increment_research_reports)
             await queue.put(
                 (
                     "done",
@@ -279,12 +319,18 @@ async def _analysis_events(session, papers, uploads, topic, provider, model_name
                         if not final.get("limited")
                         else "Report complete with limited evidence",
                         "report": report,
+                        "models_used": budget.models_used,
+                        "source_index_id": getattr(engine, "source_index_id", None),
                         "elapsed_seconds": round(time.monotonic() - started, 1),
                     },
                 )
             )
         except asyncio.CancelledError:
             raise
+        except (GenerationBlocked, UploadedPaperError) as exc:
+            await queue.put(("error", {"message": str(exc)}))
+        except TimeoutError:
+            await queue.put(("error", {"message": "The report reached its time limit. Try a smaller selection."}))
         except Exception:
             logger.exception("Streamed research analysis failed")
             await queue.put(

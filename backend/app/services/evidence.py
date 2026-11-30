@@ -112,7 +112,6 @@ def rank_evidence(query: str, documents: list[Document]) -> list[Document]:
     ]
 
 
-@lru_cache(maxsize=256)
 def _clean_title(raw_title: str) -> str:
     title = _TITLE_BRACKETS.sub(" ", raw_title)
     return _TITLE_MULTI_SPACE.sub(" ", title).strip()
@@ -365,7 +364,6 @@ def _numbers(text: str) -> set[str]:
     return result
 
 
-@lru_cache(maxsize=2048)
 def _support_text(text: str) -> str:
     """Normalize formatting, not meaning: keep word order, negation and units."""
     text = unicodedata.normalize("NFKC", text)
@@ -421,41 +419,37 @@ def _supported_claims(
         own_refs = _REF_PATTERN.findall(piece)
         if not own_refs or set(own_refs) - allowed_refs:
             return False
-        selected_indices = [
+        selected_indices = {
             idx
             for ref in dict.fromkeys(own_refs)
             if 0 <= (idx := int(ref[1:]) - 1) < num_docs
-        ]
+        }
+        if len(selected_indices) != len(set(own_refs)):
+            return False
         if title:
-            selected_indices = [
-                idx
-                for idx in selected_indices
-                if target_title == _support_text(
+            if any(
+                target_title != _support_text(
                     str(documents[idx].metadata.get("paper_title") or documents[idx].metadata.get("source_file") or "")
                 )
-            ]
-        if not selected_indices:
-            return False
-        if len(selected_indices) == 1:
-            idx = selected_indices[0]
-            source_sentences = cache.get(idx)
-            if source_sentences is None:
-                source_sentences = _doc_support_sentences(documents[idx])
-                cache[idx] = source_sentences
-        else:
-            source_sentences = set()
-            for idx in selected_indices:
-                cached = cache.get(idx)
-                if cached is None:
-                    cached = _doc_support_sentences(documents[idx])
-                    cache[idx] = cached
-                source_sentences.update(cached)
+                for idx in selected_indices
+            ):
+                return False
         if "|" in piece:
             claims = [norm for cell in _REF_PATTERN.sub("", piece).split("|") if (norm := _support_text(cell))]
         else:
             norm = _support_text(_REF_PATTERN.sub("", piece))
             claims = [norm] if norm else []
-        if not claims or any(claim not in source_sentences for claim in claims):
+        if not claims:
+            return False
+        supported = set()
+        for idx in selected_indices:
+            if idx not in cache:
+                cache[idx] = _doc_support_sentences(documents[idx])
+            source_claims = cache[idx].intersection(claims)
+            if not source_claims:
+                return False
+            supported.update(source_claims)
+        if supported != set(claims):
             return False
     return bool(pieces)
 
@@ -578,7 +572,7 @@ def _ground_answer_impl(
                     reason = "a numerical claim is absent from its cited evidence"
             proposed = allow_proposals and _PROPOSAL_PATTERN.match(prose)
             abstention = _ABSTENTION_PATTERN.fullmatch(_REF_PATTERN.sub("", prose).strip())
-            if not reason and not proposed and not abstention and not (allow_background and background):
+            if not reason and not proposed and not abstention:
                 if not _supported_claims(prose, refs, documents, doc_sentences):
                     reason = "a factual claim is not an extract from its cited evidence"
         if not reason:

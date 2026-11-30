@@ -1,6 +1,6 @@
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronDown, Check, AlertCircle, CheckCircle2, Sparkles, Zap, Layers, Globe, Filter, Cpu } from "lucide-react";
+import { ChevronDown, Check, AlertCircle, CheckCircle2, Sparkles, Zap, Globe, Filter, Cpu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AI_MODELS, type AIModel, type AIProvider } from "@/types";
 import { API_ENDPOINTS, joinApiUrl } from "@/lib/constants";
@@ -14,7 +14,6 @@ export interface ModelSelectorProps {
 const providerLabels: Record<AIProvider, { label: string; icon: React.ElementType }> = {
   gemini: { label: "Google Gemini", icon: Sparkles },
   groq: { label: "Groq LPU", icon: Zap },
-  sambanova: { label: "SambaNova", icon: Layers },
   openrouter: { label: "OpenRouter Free", icon: Globe },
 };
 

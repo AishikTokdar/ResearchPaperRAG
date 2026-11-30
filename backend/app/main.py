@@ -69,7 +69,6 @@ def print_startup_api_key_status():
     provider_names = [
         ("gemini", "Google Gemini"),
         ("groq", "Groq"),
-        ("sambanova", "SambaNova"),
         ("openrouter", "OpenRouter"),
         ("huggingface", "Hugging Face (Embeddings)"),
     ]
@@ -157,7 +156,7 @@ This service supports multi-document PDF indexing, local zero-key CPU embeddings
 * **Research Gap Analyzer** (`POST /api/papers/search`, `/api/analyze/gaps`): Fetch papers via free academic APIs & run cross-paper RAG gap analysis.
 * **Source-Checked Streaming** (`POST /ask/stream`): Server-Sent Events (SSE) progress followed by a validated answer.
 * **JSON Query** (`POST /ask`): Non-streaming JSON answer with source citations.
-* **Multi-Model Support** (`GET /models`): Configured catalog models across Google Gemini, Groq, SambaNova, and OpenRouter.
+* **Multi-Model Support** (`GET /models`): Free-tier catalog models across Google Gemini, Groq, and OpenRouter.
 * **Knowledge Modes**: `Hybrid Brain` (synthesized world knowledge) vs `Strict to Source` (strict document citations).
 """).strip()
 

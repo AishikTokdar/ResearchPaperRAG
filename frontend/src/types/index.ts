@@ -122,7 +122,7 @@ export interface FetchedPaper {
 }
 
 export interface PaperSearchResponse {
-  source_status?: { source: string; status: "ok" | "timeout" | "unavailable"; count?: number }[];
+  source_status?: { source: string; status: "ok" | "timeout" | "unavailable" | "rate_limited"; count?: number }[];
   query: string;
   total_found: number;
   papers: FetchedPaper[];
@@ -148,10 +148,13 @@ export interface AnalyzeGapsRequest {
 export interface AnalyzeGapsResponse {
   topic: string;
   report: string;
+  source_index_id?: string;
+  models_used?: { provider: string; model: string }[];
 }
 
 export interface ChatFollowupRequest {
   question: string;
+  source_index_id?: string;
   provider?: string;
   model_name?: string;
   api_key?: string;
@@ -165,7 +168,6 @@ export interface ChatFollowupResponse {
 export type AIProvider =
   | "gemini"
   | "groq"
-  | "sambanova"
   | "openrouter";
 
 export interface AIModel {
@@ -187,7 +189,7 @@ export const AI_MODELS: AIModel[] = modelCatalog.providers.flatMap((provider) =>
     id: model.id, name: model.name, provider: provider.name as AIProvider,
     isDefault: model.id === modelCatalog.default_model && provider.name === modelCatalog.default_provider,
     isAvailable: false, accessTier: provider.access_tier,
-    description: `${model.preview ? "Preview · " : ""}${provider.access_tier === "free" ? "Free tier, subject to quotas" : provider.access_tier === "trial" ? "Trial credits; server opt-in required" : "Purchased credits; server opt-in required"}`,
+    description: `${model.preview ? "Preview · " : ""}Free tier, subject to quotas`,
     apiKeyEnv: provider.api_key_env,
   })),
 );

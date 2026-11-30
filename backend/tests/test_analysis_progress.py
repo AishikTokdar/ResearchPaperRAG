@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -14,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from app.routes import gap_analyzer as routes
-from app.services.analysis_progress import prepare_analysis
+from app.services.analysis_progress import PreparedAnalysis, prepare_analysis
 from app.services.gap_analyzer_engine import GapAnalyzerEngine, REPORT_SECTIONS
 from app.services.research_sessions import ResearchSession, ResearchSessionRegistry
 
@@ -150,6 +151,48 @@ class StreamEndpointTests(unittest.TestCase):
             "model_name": "gemini-3.8-flash",
         }
 
+    def test_ingest_replaces_prepared_index_identity(self):
+        old = self.session.engine = object()
+        self.session.prepared_key = "old selection"
+        self.session.prepared_at = time.monotonic()
+        with (
+            patch.object(routes.fetcher, "download_and_extract_text", return_value="New excerpt."),
+            patch.object(routes, "GapAnalyzerEngine") as new_engine,
+        ):
+            new_engine.return_value.process_and_index_papers.return_value = 1
+            response = self.client.post("/api/papers/ingest", headers=self.headers,
+                                        json={"fetched_papers": [{"id": "known"}]})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNot(self.session.engine, old)
+        self.assertEqual((self.session.prepared_key, self.session.prepared_at), ("", 0.0))
+
+    def test_delete_research_session_discards_index_and_results(self):
+        self.session.engine = object()
+        response = self.client.delete("/api/research/session", headers=self.headers)
+        self.assertEqual(response.json(), {"status": "deleted"})
+        self.assertIsNone(self.session.engine)
+        self.assertEqual(self.session.papers, {})
+        self.assertNotIn(self.session.session_id, routes.sessions.sessions)
+        routes.sessions.activate(self.session)
+        self.assertNotIn(self.session.session_id, routes.sessions.sessions)
+
+    def test_followup_rejects_a_replaced_source_index(self):
+        old_engine = GapAnalyzerEngine()
+        self.session.publish_engine(old_engine)
+        new_engine = GapAnalyzerEngine()
+        self.session.publish_engine(new_engine)
+        with patch.object(new_engine, "ask_followup", return_value="Current evidence.") as ask:
+            url = "/api/chat/followup"
+            stale = self.client.post(url, headers=self.headers, json={
+                "question": "What do the papers show?", "source_index_id": old_engine.source_index_id,
+            })
+            self.assertEqual(stale.status_code, 409)
+            ask.assert_not_called()
+            current = self.client.post(url, headers=self.headers, json={
+                "question": "What do the papers show?", "source_index_id": new_engine.source_index_id,
+            })
+            self.assertEqual(current.json()["answer"], "Current evidence.")
+
     def test_stream_prepares_sources_and_emits_done_with_final_report(self):
         class Engine:
             async def stream_gap_report(self, *args):
@@ -161,7 +204,9 @@ class StreamEndpointTests(unittest.TestCase):
                     "sections_completed": [1],
                 }
 
-        with patch.object(routes, "prepare_analysis", return_value=Engine()) as prepare:
+        engine = Engine()
+        prepared = PreparedAnalysis(engine, self.session.engine, "selection", time.monotonic())
+        with patch.object(routes, "prepare_analysis", return_value=prepared) as prepare:
             response = self.client.post(
                 "/api/analyze/stream",
                 headers=self.headers,
@@ -173,6 +218,7 @@ class StreamEndpointTests(unittest.TestCase):
         self.assertEqual(events[-1][0], "done")
         self.assertEqual(events[-1][1]["percent"], 100)
         self.assertEqual(events[-1][1]["report"], "Grounded final report")
+        self.assertIs(self.session.engine, engine)
         self.assertEqual(prepare.call_args.args[1], [{"id": "known", "title": "Trusted paper"}])
         self.assertEqual(prepare.call_args.args[2][0], ("uploaded.pdf", b"%PDF-test"))
         self.assertTrue(all(data["percent"] < 100 for event, data in events if event == "progress"))
@@ -206,6 +252,57 @@ class StreamEndpointTests(unittest.TestCase):
         self.assertEqual(events[-1][0], "error")
         self.assertNotIn("private diagnostic", response.text)
         self.assertFalse(any(event == "done" for event, _ in events))
+
+    def test_generation_failure_preserves_the_published_index(self):
+        previous = GapAnalyzerEngine()
+        self.session.publish_engine(previous, "previous", 1.0)
+
+        class Engine:
+            async def stream_gap_report(self, *args):
+                yield {"stage": "generate", "percent": 60}
+                raise RuntimeError("Temporary model failure")
+
+        prepared = PreparedAnalysis(Engine(), previous, "new selection", 2.0)
+        with (
+            patch.object(routes, "prepare_analysis", return_value=prepared),
+            patch.object(routes.logger, "exception"),
+        ):
+            response = self.client.post("/api/analyze/stream", headers=self.headers, data=self.form)
+        self.assertEqual(parse_events(response.text)[-1][0], "error")
+        self.assertIs(self.session.engine, previous)
+        self.assertEqual(self.session.prepared_key, "previous")
+
+    def test_unreadable_upload_returns_a_recovery_message(self):
+        with patch("app.services.analysis_progress.PDFProcessor.process_uploaded_file",
+                   side_effect=ValueError("private parser diagnostic")):
+            response = self.client.post(
+                "/api/analyze/stream", headers=self.headers, data={**self.form, "paper_ids": "[]"},
+                files=[("files", ("scanned.pdf", b"%PDF-test", "application/pdf"))],
+            )
+        event, data = parse_events(response.text)[-1]
+        self.assertEqual(event, "error")
+        self.assertIn("scanned.pdf", data["message"])
+        self.assertIn("selectable text", data["message"])
+        self.assertNotIn("private parser diagnostic", data["message"])
+
+    def test_older_analysis_cannot_replace_a_newer_index(self):
+        previous = GapAnalyzerEngine()
+        replacement = GapAnalyzerEngine()
+        session = self.session
+        session.publish_engine(previous)
+
+        class Engine:
+            async def stream_gap_report(self, *args):
+                session.publish_engine(replacement)
+                yield {"stage": "verify", "percent": 99, "report": "Outdated report"}
+
+        prepared = PreparedAnalysis(Engine(), previous, "outdated", time.monotonic())
+        with patch.object(routes, "prepare_analysis", return_value=prepared):
+            response = self.client.post("/api/analyze/stream", headers=self.headers, data=self.form)
+        event, data = parse_events(response.text)[-1]
+        self.assertEqual(event, "error")
+        self.assertIn("session changed", data["message"])
+        self.assertIs(session.engine, replacement)
 
 
 if __name__ == "__main__":

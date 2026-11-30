@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from ..config import get_settings
@@ -14,18 +15,31 @@ from .pdf_processor import PDFProcessor
 from .research_sessions import ResearchSession
 
 
+class UploadedPaperError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class PreparedAnalysis:
+    engine: GapAnalyzerEngine
+    previous_engine: GapAnalyzerEngine | None
+    key: str
+    prepared_at: float
+
+
 def prepare_analysis(
     session: ResearchSession,
     papers: list[dict[str, Any]],
     uploads: list[tuple[str, bytes]],
     emit: Callable[[dict[str, Any]], None],
     cancelled: threading.Event,
-) -> GapAnalyzerEngine:
+) -> PreparedAnalysis:
     if not session.lock.acquire(blocking=False):
         raise ValueError("Another ingestion is active in this session")
     try:
-        if cancelled.is_set():
+        if cancelled.is_set() or session.discarded:
             raise InterruptedError("Analysis cancelled")
+        previous_engine = session.engine
         settings = get_settings()
         profile = [
             settings.embedding_chunk_tokens,
@@ -45,7 +59,7 @@ def prepare_analysis(
         )
         key = hashlib.sha256(identity.encode()).hexdigest()
         if (
-            session.engine is not None
+            previous_engine is not None
             and session.prepared_key == key
             and time.monotonic() - session.prepared_at < 3600
         ):
@@ -56,7 +70,9 @@ def prepare_analysis(
                     "message": "Reusing this session's prepared sources and index",
                 }
             )
-            return session.engine
+            return PreparedAnalysis(
+                previous_engine.for_new_report(), previous_engine, key, session.prepared_at
+            )
         total = len(papers) + len(uploads)
         fetched = []
         uploaded = []
@@ -90,7 +106,12 @@ def prepare_analysis(
                     "documents_total": total,
                 }
             )
-            result = processor.process_uploaded_file(data, name)
+            try:
+                result = processor.process_uploaded_file(data, name)
+            except ValueError:
+                raise UploadedPaperError(
+                    f'Could not read "{name[:120]}". Use an unencrypted PDF with selectable text.'
+                ) from None
             paper = {
                 "id": "upload_" + hashlib.sha256(name.encode() + data).hexdigest(),
                 "title": name,
@@ -125,8 +146,6 @@ def prepare_analysis(
         engine.process_and_index_papers(fetched, uploaded_papers=uploaded, on_progress=emit)
         if cancelled.is_set():
             raise InterruptedError("Analysis cancelled")
-        session.engine = engine
-        session.prepared_key, session.prepared_at = key, time.monotonic()
-        return engine
+        return PreparedAnalysis(engine, previous_engine, key, time.monotonic())
     finally:
         session.lock.release()

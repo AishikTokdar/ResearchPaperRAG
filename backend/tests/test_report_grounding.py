@@ -36,6 +36,7 @@ class EvidenceValidationTests(unittest.TestCase):
         self.assertNotIn("cannot", self.check(answer))
 
     def test_compound_citations_keep_every_evidence_id(self):
+        self.docs[1].page_content += " Accuracy was 91%."
         for refs in ("[E1, E2]", "[E1; E2]", "【E1; E2】", "[e1; e2]"):
             with self.subTest(refs=refs):
                 self.assertNotIn("cannot", self.check(f"Accuracy was 91% {refs}."))

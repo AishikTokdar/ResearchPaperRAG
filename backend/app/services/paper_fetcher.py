@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 import requests
 
+from ..config import get_settings
 from .hybrid_retrieval import words
 from .pdf_extraction import extract_pdf_bytes
 from .safe_download import download_pdf
@@ -220,8 +221,12 @@ class PaperFetcher:
                 "year": f"{MIN_YEAR}-{CURRENT_YEAR}",
                 "fields": "paperId,title,authors,year,abstract,openAccessPdf,url,citationCount",
             }
-            resp = requests.get(url, params=params, headers=self.headers, timeout=self.timeout)
+            key = get_settings().semantic_scholar_api_key
+            headers = self.headers if not key else {**self.headers, "x-api-key": key.get_secret_value()}
+            resp = requests.get(url, params=params, headers=headers, timeout=self.timeout, allow_redirects=not bool(key))
             resp.raise_for_status()
+            if resp.is_redirect:
+                raise requests.HTTPError("Unexpected Semantic Scholar redirect", response=resp)
             if resp.status_code == 200:
                 data = resp.json()
                 for item in data.get("data", []):
@@ -262,8 +267,12 @@ class PaperFetcher:
                 "filter": f"publication_year:{MIN_YEAR}-{CURRENT_YEAR}",
                 "per_page": limit * 2,
             }
-            resp = requests.get(url, params=params, headers=self.headers, timeout=self.timeout)
+            key = get_settings().openalex_api_key
+            headers = self.headers if not key else {**self.headers, "Authorization": f"Bearer {key.get_secret_value()}"}
+            resp = requests.get(url, params=params, headers=headers, timeout=self.timeout, allow_redirects=not bool(key))
             resp.raise_for_status()
+            if resp.is_redirect:
+                raise requests.HTTPError("Unexpected OpenAlex redirect", response=resp)
             if resp.status_code == 200:
                 data = resp.json()
                 for item in data.get("results", []):
@@ -483,6 +492,11 @@ class PaperFetcher:
                     result = future.result()
                     sources[name] = result
                     statuses.append({"source": name, "status": "ok", "count": len(result)})
+                except requests.Timeout:
+                    statuses.append({"source": name, "status": "timeout"})
+                except requests.HTTPError as exc:
+                    rate_limited = exc.response is not None and exc.response.status_code == 429
+                    statuses.append({"source": name, "status": "rate_limited" if rate_limited else "unavailable"})
                 except Exception:
                     statuses.append({"source": name, "status": "unavailable"})
         finally:

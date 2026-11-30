@@ -19,6 +19,31 @@ class ResearchSession:
     prepared_key: str = ""
     prepared_at: float = 0.0
     touched: float = field(default_factory=time.monotonic)
+    discarded: bool = False
+
+    def publish_engine(
+        self, engine: GapAnalyzerEngine, prepared_key: str = "", prepared_at: float = 0.0
+    ) -> None:
+        self.engine = engine
+        self.prepared_key = prepared_key
+        self.prepared_at = prepared_at
+
+    def replace_engine(
+        self,
+        previous: GapAnalyzerEngine | None,
+        engine: GapAnalyzerEngine,
+        key: str,
+        prepared_at: float,
+    ) -> bool:
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if self.discarded or self.engine is not previous:
+                return False
+            self.publish_engine(engine, key, prepared_at)
+            return True
+        finally:
+            self.lock.release()
 
 
 class ResearchSessionRegistry:
@@ -50,4 +75,21 @@ class ResearchSessionRegistry:
 
     def activate(self, session: ResearchSession) -> None:
         with self.lock:
-            self._remember(session)
+            if not session.discarded:
+                self._remember(session)
+
+    def discard(self, session: ResearchSession) -> bool:
+        if not session.lock.acquire(blocking=False):
+            return False
+        try:
+            with self.lock:
+                session.discarded = True
+                if self.sessions.get(session.session_id) is session:
+                    del self.sessions[session.session_id]
+            session.papers.clear()
+            session.engine = None
+            session.prepared_key = ""
+            session.prepared_at = 0.0
+            return True
+        finally:
+            session.lock.release()

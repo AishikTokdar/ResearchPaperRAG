@@ -23,6 +23,22 @@ from integration_server import fixture_app, fixture_pdf
 
 
 class ProductionBoundaryTests(unittest.TestCase):
+    def test_backend_homepage_and_json_representation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "usage_counters.json"
+            path.write_text('{"pdf_uploads":1234,"chat_completions":8}', encoding="utf-8")
+            with patch("app.services.usage_counters._counter_path", return_value=path):
+                client = TestClient(create_app())
+                homepage = client.get("/")
+                self.assertEqual(homepage.status_code, 200)
+                self.assertIn("text/html", homepage.headers["content-type"])
+                self.assertIn("accept", homepage.headers["vary"].lower().replace(" ", "").split(","))
+                self.assertIn("ResearchPaperRAG Backend", homepage.text)
+                self.assertIn("<dd>1,234</dd>", homepage.text)
+                self.assertEqual(client.get("/runtime-summary").json()["total_research_reports"], 0)
+                self.assertEqual(client.get("/", headers={"Accept": "application/json"}).json()["status"], "running")
+                self.assertEqual(client.head("/").status_code, 200)
+
     def test_huggingface_platform_host_is_allowed_without_wildcards(self):
         with patch.dict("os.environ", {"SPACE_HOST": "audit-space.hf.space"}):
             client = TestClient(create_app())
@@ -170,6 +186,7 @@ class CompleteAPIIntegrationTests(unittest.TestCase):
                 self.assertIn("event: done", report.text, report.text)
                 self.assertNotIn("event: error", report.text)
                 self.assertIn("Literature Summary", report.text)
+                self.assertEqual(client.get("/runtime-summary").json()["total_research_reports"], 1)
                 followup = client.post(
                     "/api/chat/followup",
                     headers=headers,
@@ -185,6 +202,11 @@ class CompleteAPIIntegrationTests(unittest.TestCase):
                     "/api/analyze/gaps", headers=headers, json={"topic": "retrieval evaluation"}
                 )
                 self.assertEqual(regenerated.status_code, 200, regenerated.text)
+                self.assertEqual(client.get("/runtime-summary").json()["total_research_reports"], 2)
+                prior_engine = engine
+                engine = sessions.get(headers["X-Chat-Session-Id"]).engine
+                self.assertNotEqual(engine.source_index_id, prior_engine.source_index_id)
+                self.assertIs(engine.documents, prior_engine.documents)
                 self.assertEqual(engine._history, [])
                 client.post(
                     "/api/chat/followup",

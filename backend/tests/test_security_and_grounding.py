@@ -428,7 +428,9 @@ class SessionRouteTests(unittest.TestCase):
             self.client.post("/api/papers/search", json={"query": "test"}).status_code, 400
         )
         engine = MagicMock()
-        engine.generate_gap_report.return_value = "private A result"
+        new_engine = engine.for_new_report.return_value
+        new_engine.source_index_id = str(uuid4())
+        new_engine.generate_gap_report.return_value = "private A result"
         routes.sessions.get(self.a["X-Chat-Session-Id"]).engine = engine
         self.assertEqual(
             self.client.post(
@@ -442,7 +444,7 @@ class SessionRouteTests(unittest.TestCase):
             ).status_code,
             400,
         )
-        self.assertEqual(engine.generate_gap_report.call_count, 1)
+        new_engine.generate_gap_report.assert_called_once()
 
     def test_ingestion_ignores_client_metadata_and_rejects_unknown_ids(self):
         trusted = {

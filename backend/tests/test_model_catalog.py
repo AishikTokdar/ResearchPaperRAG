@@ -10,7 +10,7 @@ import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
-from app.config import AI_PROVIDERS, MODEL_CATALOG, Settings, provider_is_allowed
+from app.config import AI_PROVIDERS, MODEL_CATALOG, AIProvider, Settings
 from app.services.gap_analyzer_engine import GapAnalyzerEngine
 from app.services.llm_service import LLMService
 
@@ -20,6 +20,7 @@ class CatalogTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         frontend = json.loads((root / "frontend/src/lib/model-catalog.json").read_text())
         self.assertEqual(frontend, MODEL_CATALOG)
+        self.assertTrue(all(provider.access_tier == "free" for provider in AI_PROVIDERS.values()))
         ids = [model for provider in AI_PROVIDERS.values() for model in provider.models]
         self.assertEqual(len(ids), len(set(ids)))
         settings = Settings(_env_file=None)
@@ -36,22 +37,23 @@ class CatalogTests(unittest.TestCase):
         settings = Settings(
             _env_file=None, default_provider="gemini", default_model="gemini-3.6-flash"
         )
-        self.assertEqual(settings.default_model, "gemini-3.8-flash")
+        self.assertEqual(settings.default_model, "gemini-4-hydrogen")
 
-    def test_all_catalog_providers_are_free_tier(self):
-        settings = Settings(_env_file=None)
+    def test_unknown_default_provider_migrates_to_catalog_default(self):
+        settings = Settings(_env_file=None, default_provider="retired", default_model="retired")
+        self.assertEqual(settings.default_provider, MODEL_CATALOG["default_provider"])
+        self.assertEqual(settings.default_model, MODEL_CATALOG["default_model"])
+
+    def test_non_free_provider_cannot_be_listed_or_used_with_credentials(self):
         service = LLMService()
+        paid = AIProvider("paid", "https://example.com", "PAID_KEY", ["paid-model"], access_tier="credits")
         with (
-            patch("app.config.get_settings", return_value=settings),
+            patch.dict(AI_PROVIDERS, {paid.name: paid}),
             patch("app.services.llm_service.get_all_provider_api_keys", return_value=["test-key"]),
         ):
-            sequence = service._llm_attempt_sequence(settings.default_model)
-            self.assertEqual(
-                {p.name for p, _ in sequence}, {"gemini", "groq", "sambanova", "openrouter"}
-            )
-        for p in AI_PROVIDERS.values():
-            self.assertEqual(p.access_tier, "free")
-            self.assertTrue(provider_is_allowed(p))
+            sequence = service._llm_attempt_sequence(paid.models[0])
+            self.assertNotIn(paid.name, {provider.name for provider, _ in sequence})
+            self.assertNotIn(paid.name, {item["provider"] for item in service.get_available_models()})
 
     def test_latest_sdk_serializes_grounded_chat_without_real_network(self):
         captured = []

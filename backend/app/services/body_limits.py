@@ -49,6 +49,7 @@ class BodyLimitMiddleware:
             "/api/analyze/gaps",
             "/api/analyze/stream",
             "/api/chat/followup",
+            "/api/research/session",
         }
         capacity = require_capacity() if expensive else None
         if capacity is not None:

@@ -195,8 +195,14 @@ class CachingAndConversationTests(unittest.TestCase):
             ) as index,
         ):
             first = prepare_analysis(session, [paper], [], lambda event: None, threading.Event())
+            session.publish_engine(first.engine, first.key, first.prepared_at)
+            first.engine._history = [("Previous question", "Previous answer")]
             second = prepare_analysis(session, [paper], [], lambda event: None, threading.Event())
-            self.assertIs(first, second)
+            self.assertIs(second.previous_engine, first.engine)
+            self.assertIs(second.engine.documents, first.engine.documents)
+            self.assertNotEqual(second.engine.source_index_id, first.engine.source_index_id)
+            self.assertEqual(second.engine._history, [])
+            self.assertEqual(first.engine._history, [("Previous question", "Previous answer")])
             self.assertEqual(index.call_count, 1)
             prepare_analysis(
                 session,
@@ -207,6 +213,7 @@ class CachingAndConversationTests(unittest.TestCase):
             )
             self.assertEqual(index.call_count, 2)
             self.assertEqual(fetch.call_count, 2)
+            self.assertIs(session.engine, first.engine)
 
     def test_followup_references_use_bounded_server_history(self):
         engine = GapAnalyzerEngine()

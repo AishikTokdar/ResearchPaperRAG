@@ -2,7 +2,6 @@
 
 import re
 import unicodedata
-from functools import lru_cache
 
 from langchain_core.documents import Document
 
@@ -72,7 +71,6 @@ def concise_guidance(report: str) -> str:
 _NON_WORD_PATTERN = re.compile(r"[\W_]+")
 
 
-@lru_cache(maxsize=512)
 def _normalized_title(value: str) -> str:
     return _NON_WORD_PATTERN.sub("", unicodedata.normalize("NFKC", value).casefold())
 
