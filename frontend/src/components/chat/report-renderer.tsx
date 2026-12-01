@@ -3,6 +3,18 @@ import * as React from "react";
 import { Download, FileText, FileCode, Printer, ExternalLink, Copy, Check, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { moveXraySpotlight, resetXraySpotlight } from "@/lib/xray-motion";
+
+interface ReportCitation {
+  label: string;
+  url: string;
+}
+
+const CitationInspectorContext = React.createContext<{
+  selected: ReportCitation | null;
+  inspect: (citation: ReportCitation, trigger: HTMLButtonElement) => void;
+} | null>(null);
+const citationLabelPattern = /^Source (\d+)(?:, p\. (\d+))?$/i;
 
 interface ReportRendererProps {
   report: string;
@@ -52,6 +64,27 @@ function getReportFilename(topic: string, ext: string): string {
 export function ReportRenderer({ report: rawReport, topic }: ReportRendererProps) {
   const report = sanitizeReportMarkdown(rawReport);
   const [copiedFull, setCopiedFull] = React.useState(false);
+  const [citation, setCitation] = React.useState<ReportCitation | null>(null);
+  const citationPanel = React.useRef<HTMLElement>(null);
+  const citationTrigger = React.useRef<HTMLButtonElement | null>(null);
+  const sourceEntries = report.match(/^##[ \t]+Sources[ \t]*\r?\n([\s\S]*)/im)?.[1] ?? "";
+  const source = citation && /^Source (\d+)/i.exec(citation.label)?.[1];
+  const sourceTitle = source && Array.from(sourceEntries.matchAll(/^\s*-\s+\*\*Source (\d+):\*\*\s*\[([^\]\n]+)\]\(([^\s)]+)\)/gm))
+    .find((entry) => entry[1] === source && normalizeUrl(entry[3]) === citation?.url)?.[2];
+  const location = citation && citationLabelPattern.exec(citation.label)?.[2];
+
+  function openCitation(next: ReportCitation, trigger: HTMLButtonElement) {
+    citationTrigger.current = trigger;
+    setCitation(next);
+    window.requestAnimationFrame(() => {
+      const panel = citationPanel.current;
+      panel?.focus({ preventScroll: true });
+      if (panel && !window.matchMedia("(min-width: 1440px)").matches) {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        panel.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+      }
+    });
+  }
 
   const handleCopyFullReport = async () => {
     try {
@@ -210,12 +243,8 @@ export function ReportRenderer({ report: rawReport, topic }: ReportRendererProps
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800">
         <div>
-          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-indigo-500" /> Research report
-          </h2>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Topic: <span className="text-zinc-800 dark:text-zinc-200 font-semibold">{topic}</span>
-          </p>
+          <p className="section-kicker">Research report</p>
+          <h2 className="editorial-title mt-2 text-3xl sm:text-4xl">{topic}</h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -236,14 +265,35 @@ export function ReportRenderer({ report: rawReport, topic }: ReportRendererProps
           <Button variant="outline" size="sm" onClick={handleDownloadTxt} aria-label="Download text report" className="gap-1.5 text-xs">
             <Download className="w-3.5 h-3.5" /> .txt
           </Button>
-          <Button variant="default" size="sm" onClick={handleDownloadPdf} aria-label="Download PDF report" className="gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
+          <Button variant="default" size="sm" onClick={handleDownloadPdf} aria-label="Download PDF report" className="gap-1.5 text-xs font-semibold">
             <Printer className="w-3.5 h-3.5" /> .pdf
           </Button>
         </div>
       </div>
 
-      <div className="space-y-6">
-        <ReportSectionsRenderer report={report} />
+      <div className="xray-report-layout">
+        <aside ref={citationPanel} id="report-source-inspector" tabIndex={-1}
+          aria-labelledby="report-source-inspector-label" className="xray-citation-panel xray-spotlight"
+          onPointerMove={moveXraySpotlight} onPointerLeave={resetXraySpotlight}>
+          <p id="report-source-inspector-label" className="section-kicker"><FileText aria-hidden="true" className="h-4 w-4" /> Source inspector</p>
+          <div className="citation-paper-stage" aria-live="polite">
+            <div key={citation ? `${citation.label}:${citation.url}` : "empty"} className="xray-citation-paper" data-inspecting={!!citation}>
+              {citation ? (
+                <>
+                  <p>{location ? `Source ${source} / Page ${location}` : citation.label}</p>
+                  <h3>{sourceTitle || citation.label}</h3>
+                  <a href={citation.url} target="_blank" rel="noopener noreferrer" className="xray-citation-link">Open source <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
+                </>
+              ) : <p>Select a citation in the report to inspect its source.</p>}
+            </div>
+          </div>
+          {citation && <button type="button" className="xray-workflow-link" onClick={() => citationTrigger.current?.focus()}>Back to citation</button>}
+        </aside>
+        <div className="min-w-0 space-y-6">
+          <CitationInspectorContext.Provider value={{ selected: citation, inspect: openCitation }}>
+            <ReportSectionsRenderer report={report} />
+          </CitationInspectorContext.Provider>
+        </div>
       </div>
     </div>
   );
@@ -337,7 +387,7 @@ function ReportSectionCard({ sectionTitle, cleanContent }: { sectionTitle: strin
       .trim();
 
     if (cleanContent.startsWith("Error generating research gap report:")) {
-      alertMessage = "All AI model providers (Groq, OpenRouter, SambaNova, Gemini) were temporarily unable to process the request due to API rate limits or token quota constraints.\n\n**Action Required**: Please check your API keys in `backend/.env` (e.g. `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `SAMBANOVA_API_KEY`) and verify your account usage limits at your provider console. Alternatively, reduce the number of selected papers and try again.";
+      alertMessage = "The available AI providers hit a rate or token limit.\n\nCheck your Gemini, Groq, or OpenRouter credentials in `backend/.env` and your quota in the provider dashboard, or retry with fewer papers.";
     }
 
     return (
@@ -652,6 +702,7 @@ function normalizeUrl(url: string): string {
 }
 
 function RichInlineText({ text }: { text: string }) {
+  const citationInspector = React.useContext(CitationInspectorContext);
   if (!text) return null;
 
   let cleaned = text.replace(/^#+\s*/, "");
@@ -693,7 +744,15 @@ function RichInlineText({ text }: { text: string }) {
       const finalUrl = normalizeUrl(rawUrl);
       const isHttpUrl = finalUrl.startsWith("http://") || finalUrl.startsWith("https://");
 
-      if (isHttpUrl) {
+      if (isHttpUrl && citationInspector && citationLabelPattern.test(rawText)) {
+        parts.push(
+          <button type="button" key={key} aria-controls="report-source-inspector" className="xray-citation-trigger"
+            aria-pressed={citationInspector.selected?.label === rawText && citationInspector.selected.url === finalUrl}
+            onClick={(event) => citationInspector.inspect({ label: rawText, url: finalUrl }, event.currentTarget)}>
+            {rawText}
+          </button>
+        );
+      } else if (isHttpUrl) {
         parts.push(
           <a
             key={key}

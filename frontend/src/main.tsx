@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { initSentry } from "@/lib/sentry";
 import App from "./App";
 import "./styles/globals.css";
+import "./styles/citation-xray.css";
 
 initSentry();
 
