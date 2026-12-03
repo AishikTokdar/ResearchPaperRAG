@@ -1,5 +1,3 @@
-const STORAGE_KEY = "research-paper-rag-api-session-id";
-
 const UUID_V4_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -18,23 +16,12 @@ function newSessionUuid(): string {
 }
 
 export function getChatApiSessionId(): string {
-  try {
-    const stored = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-    if (stored && isValidChatApiSessionId(stored)) {
-      volatileSessionId = stored;
-      return stored;
-    }
-    if (!volatileSessionId) volatileSessionId = newSessionUuid();
-    if (typeof window !== "undefined") localStorage.setItem(STORAGE_KEY, volatileSessionId);
-  } catch {
-    if (!volatileSessionId) {
-      try { volatileSessionId = newSessionUuid(); } catch { return ""; }
-    }
+  if (!volatileSessionId) {
+    try { volatileSessionId = newSessionUuid(); } catch { return ""; }
   }
   return volatileSessionId;
 }
 
 export function resetChatApiSessionId(): void {
   volatileSessionId = newSessionUuid();
-  try { localStorage.setItem(STORAGE_KEY, volatileSessionId); } catch {}
 }

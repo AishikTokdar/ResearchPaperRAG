@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link, useLocation } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Menu,
   X,
@@ -25,7 +25,9 @@ import { joinApiUrl } from "@/lib/constants";
 
 export function Header() {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
+  const mobileMenuButton = React.useRef<HTMLButtonElement>(null);
   const location = useLocation();
+  const reducedMotion = useReducedMotion();
   const { status, isProlongedOffline, isChecking, checkNow } = useHealth();
   const { isDark, toggleTheme } = useTheme();
 
@@ -34,19 +36,22 @@ export function Header() {
   }, [location.pathname]);
 
   return (
-    <motion.header
-      initial={{ y: -20, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
+    <header
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !isMenuOpen) return;
+        event.preventDefault();
+        setIsMenuOpen(false);
+        mobileMenuButton.current?.focus();
+      }}
       className="brand-header sticky top-0 z-50 border-b border-zinc-200 dark:border-zinc-800 bg-[var(--bg-main)] transition-colors"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="h-9 w-9 rounded-xl overflow-hidden flex items-center justify-center p-0.5 border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-950 shadow-xs group-hover:border-[var(--accent)] transition-colors">
-              <img src="/logo.svg" alt="ResearchPaperRAG logo" className="h-full w-full object-contain" />
+          <Link to="/" className="flex items-center gap-2.5 group" aria-label="ResearchPaperRAG home">
+            <div className="site-logo">
+              <img src="/logo.svg" alt="" className="h-full w-full object-contain" />
             </div>
-            <span className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight">
+            <span className="text-sm sm:text-base font-semibold text-[var(--text-main)] tracking-tight">
               {APP_CONFIG.name}
             </span>
           </Link>
@@ -69,8 +74,8 @@ export function Header() {
                   className={cn(
                     "flex items-center gap-1.5 text-sm font-medium transition-colors px-2.5 py-2.5 rounded-lg",
                     isActive
-                      ? "text-zinc-900 dark:text-zinc-100 bg-zinc-100 dark:bg-zinc-800/60"
-                      : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-900",
+                      ? "text-[var(--accent)] bg-[var(--bg-surface)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-surface)]",
                   )}
                 >
                   <Icon className="w-4 h-4" />
@@ -124,7 +129,7 @@ export function Header() {
               type="button"
               onClick={toggleTheme}
               className="min-h-11 min-w-11 flex items-center justify-center p-2 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              aria-label="Toggle dark/light theme"
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
             >
               {isDark ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-zinc-700" />}
             </button>
@@ -149,16 +154,18 @@ export function Header() {
               type="button"
               onClick={toggleTheme}
               className="min-h-11 min-w-11 flex items-center justify-center p-2 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-              aria-label="Toggle theme"
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
             >
               {isDark ? <Sun className="w-5 h-5 text-amber-500" /> : <Moon className="w-5 h-5 text-zinc-700" />}
             </button>
             <button
               className="min-h-11 min-w-11 flex items-center justify-center p-2 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
+              ref={mobileMenuButton}
+              type="button"
+              onClick={() => setIsMenuOpen((open) => !open)}
               aria-label="Toggle Menu"
               aria-expanded={isMenuOpen}
-              aria-controls="mobile-navigation"
+              aria-controls={isMenuOpen ? "mobile-navigation" : undefined}
             >
               {isMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -169,12 +176,12 @@ export function Header() {
       <AnimatePresence>
         {isMenuOpen && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
+            initial={reducedMotion ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: reducedMotion ? 0 : 0.2 }}
             id="mobile-navigation"
-            className="lg:hidden border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-4 space-y-2"
+            className="max-h-[calc(100dvh-4rem)] space-y-2 overflow-y-auto border-b border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-4 lg:hidden"
           >
             {NAV_LINKS.map((link) => {
               const isActive = location.pathname === link.href;
@@ -186,8 +193,8 @@ export function Header() {
                   className={cn(
                     "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                     isActive
-                      ? "bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
-                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900",
+                      ? "bg-[var(--bg-surface)] text-[var(--accent)]"
+                      : "text-[var(--text-muted)] hover:bg-[var(--bg-surface)]",
                   )}
                 >
                   {link.label}
@@ -244,6 +251,6 @@ export function Header() {
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.header>
+    </header>
   );
 }

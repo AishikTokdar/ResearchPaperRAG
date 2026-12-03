@@ -1,35 +1,72 @@
-import { useNavigate } from "react-router-dom";
-import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight } from "lucide-react";
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
+import { ArrowDown, ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play, ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { REPORT_SECTIONS } from "@/lib/analysis-progress";
+import { EvidenceOrbit } from "@/components/sections/evidence-orbit";
+import { moveXraySpotlight, resetXraySpotlight } from "@/lib/xray-motion";
+
+const examples = [
+  { type: "Field study", page: "06", title: "Street trees and pedestrian heat", context: "We compared adjacent shaded and unshaded street segments.", passage: "Tree-lined segments showed lower midday radiant exposure at pedestrian height." },
+  { type: "Simulation", page: "09", title: "Reflective surfaces and street geometry", context: "We modeled different surfaces across the same street layout.", passage: "Surface cooling did not always reduce the heat experienced by pedestrians." },
+  { type: "Limitations", page: "11", title: "Urban shade across seasons", context: "Observations covered shaded and unshaded routes.", passage: "The study lacked comparable nighttime readings for both routes." },
+] as const;
 
 export function HeroSection() {
-  const navigate = useNavigate();
-  const reduceMotion = useReducedMotion();
+  const hero = useRef<HTMLElement>(null);
+  const [orbitPaused, setOrbitPaused] = useState(false);
+  const [exampleIndex, setExampleIndex] = useState(0);
+  const example = examples[exampleIndex];
+  const reducedMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
+  const paperY = useTransform(scrollYProgress, [0, 1], [0, -22]);
+  const beamY = useTransform(scrollYProgress, [0, 1], [0, -32]);
+
   return (
-    <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
-      <motion.div initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="grid items-start gap-12 lg:grid-cols-[1.4fr_1fr] lg:gap-24">
+    <section className="xray-hero" ref={hero}>
+      <div className="xray-hero-inner mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div>
-          <p className="section-kicker mb-6">A workspace for the literature</p>
-          <h1 className="editorial-title max-w-3xl text-5xl leading-[1.08] sm:text-6xl lg:text-7xl">Read across papers.<br />Find your next question.</h1>
-          <p className="mt-6 max-w-xl text-base leading-7 text-zinc-600 dark:text-zinc-400">Bring related studies into one workspace. Compare their methods, examine what they leave unanswered, and trace the findings back to your sources.</p>
-          <Button size="lg" onClick={() => navigate("/chat")} className="mt-8 w-full px-6 sm:w-auto">Start Research Analysis <ArrowRight className="h-4 w-4" /></Button>
-          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-[var(--text-muted)]"><span>Search or bring your own PDFs.</span><a href="#how-it-works" className="inline-flex min-h-8 items-center underline underline-offset-4 hover:text-[var(--text-main)]">See the workflow</a></div>
+          <p className="section-kicker">A research workspace</p>
+          <h1 className="editorial-title">Read between<br className="hidden sm:block" /> the <em>lines.</em></h1>
+          <p className="xray-hero-deck">Find relevant papers, see where the evidence runs thin, and trace a finding back to its source.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="lg" asChild><Link to="/chat">Start research <ArrowUpRight aria-hidden="true" /></Link></Button>
+            <a href="#how-it-works" className="xray-workflow-link">See how it works <ArrowDown aria-hidden="true" /></a>
+          </div>
         </div>
-        <aside className="report-specimen lg:mt-4" aria-labelledby="report-outline-title">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4 text-xs text-[var(--text-muted)]"><span>Report structure</span><span>8 sections</span></div>
-          <h2 id="report-outline-title" className="editorial-title mb-3 mt-6 text-3xl">A considered view<br />of your sources.</h2>
-          <p className="mb-5 text-sm leading-6 text-[var(--text-muted)]">One report to read across the studies you choose.</p>
-          <ol className="divide-y divide-[var(--border-color)]">
-            {REPORT_SECTIONS.map((section, index) => <li key={section} className="flex items-baseline gap-4 py-2.5"><span className="font-mono text-xs text-[var(--text-muted)]">{String(index + 1).padStart(2, "0")}</span><span className="text-sm">{section}</span></li>)}
-          </ol>
-          <p className="mt-5 border-t border-[var(--border-color)] pt-4 text-xs leading-5 text-[var(--text-muted)]">Follow up with questions. Copy or export as PDF, Markdown, or text.</p>
-        </aside>
-      </motion.div>
-      <div className="mt-14 border-t border-[var(--border-color)] pt-6 sm:mt-20">
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">Literature from</p>
-        <p className="mt-3 text-sm leading-7 text-zinc-600 dark:text-zinc-400">arXiv <span className="mx-2 text-zinc-400">/</span> Crossref <span className="mx-2 text-zinc-400">/</span> Semantic Scholar <span className="mx-2 text-zinc-400">/</span> OpenAlex <span className="mx-2 text-zinc-400">/</span> PubMed <span className="mx-2 text-zinc-400">/</span> DOAJ</p>
+        <figure className="xray-specimen xray-spotlight" onPointerMove={moveXraySpotlight} onPointerLeave={resetXraySpotlight}>
+          <div className="xray-specimen-label"><ScanLine aria-hidden="true" /> Evidence preview <span>Illustrative sample</span></div>
+          <EvidenceOrbit paused={orbitPaused} />
+          <div className="xray-specimen-back" aria-hidden="true" />
+          <motion.div className="xray-specimen-depth" style={reducedMotion ? undefined : { y: paperY }} aria-live="polite">
+            <motion.div key={exampleIndex} className="xray-paper-turn"
+              initial={reducedMotion ? false : { rotateY: -36, x: 12, opacity: 0 }}
+              animate={{ rotateY: 0, x: 0, opacity: 1 }} transition={{ duration: 0.38 }}>
+              <div className="xray-specimen-paper">
+                <p>{example.type} / Page {example.page}</p>
+                <strong>{example.title}</strong>
+                <p>{example.context}</p>
+                <mark>{example.passage}</mark>
+              </div>
+            </motion.div>
+          </motion.div>
+          <motion.div className="xray-specimen-beam" style={reducedMotion ? undefined : { y: beamY }} aria-hidden="true" />
+          <figcaption>
+            <div className="evidence-pagination" role="group" aria-label="Sample papers">
+              <button className="orbit-control" type="button" aria-label="Previous sample paper"
+                onClick={() => setExampleIndex((index) => (index + examples.length - 1) % examples.length)}><ChevronLeft aria-hidden="true" /></button>
+              <span>Paper {exampleIndex + 1} of {examples.length}</span>
+              <button className="orbit-control" type="button" aria-label="Next sample paper"
+                onClick={() => setExampleIndex((index) => (index + 1) % examples.length)}><ChevronRight aria-hidden="true" /></button>
+            </div>
+            <button className="orbit-control" type="button"
+              data-orbit-playback
+              aria-label={orbitPaused ? "Play evidence ring" : "Pause evidence ring"}
+              onClick={() => setOrbitPaused((paused) => !paused)}>
+              {orbitPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+            </button>
+          </figcaption>
+        </figure>
       </div>
     </section>
   );

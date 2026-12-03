@@ -7,7 +7,7 @@ import { API_ENDPOINTS, joinApiUrl } from "@/lib/constants";
 
 export interface ModelSelectorProps {
   value: string;
-  onChange: (model: AIModel) => void;
+  onChange: (model: AIModel, origin?: "catalog") => void;
   disabled?: boolean;
 }
 
@@ -27,6 +27,7 @@ export function ModelSelector({
   const [selectedProviderFilter, setSelectedProviderFilter] = React.useState<string>("all");
   const containerRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const selectedByUser = React.useRef(false);
   const panelId = React.useId();
   React.useEffect(() => {
     if (isOpen) containerRef.current?.querySelector<HTMLSelectElement>("select")?.focus();
@@ -60,16 +61,22 @@ export function ModelSelector({
               isAvailable: m.is_available ?? true,
               apiKeyEnv: m.api_key_env,
               accessTier: m.access_tier,
-              description: `${m.is_preview ? "Preview · " : ""}${m.access_tier === "trial" ? "Trial credits · server opt-in required" : m.access_tier === "credits" ? "Purchased credits · server opt-in required" : "Free tier · subject to quotas"}`,
+              description: `${m.is_preview ? "Preview · " : ""}Free tier · subject to quotas`,
             }),
+          ).filter((model: AIModel) =>
+            model.accessTier === "free" && Object.prototype.hasOwnProperty.call(providerLabels, model.provider),
           );
+          if (live.length === 0) return;
           setModels(live);
 
-          const firstAvailable = live.find((m) => m.isAvailable !== false);
-          const { value: activeValue, onChange: notify } = selectionRef.current;
-          const current = live.find((m) => m.id === activeValue);
-          if (firstAvailable && (!current || current.isAvailable === false)) {
-            notify(firstAvailable);
+          if (!selectedByUser.current) {
+            const available = live.filter((model) => model.isAvailable !== false);
+            const { value: activeValue, onChange: notify } = selectionRef.current;
+            const initial = available.find((model) => model.id === data.default_model)
+              ?? available.find((model) => model.isDefault)
+              ?? available.find((model) => model.id === activeValue)
+              ?? available[0];
+            if (initial) notify(initial, "catalog");
           }
         }
       } catch {
@@ -120,6 +127,7 @@ export function ModelSelector({
   }, []);
 
   const handleSelectModel = (model: AIModel) => {
+    selectedByUser.current = true;
     onChange(model);
     setIsOpen(false);
     triggerRef.current?.focus();
@@ -154,8 +162,8 @@ export function ModelSelector({
       >
         <div className="flex items-center gap-2 min-w-0">
           <SelectedIcon className="w-4 h-4 text-zinc-500 shrink-0" />
-          <span className="truncate font-semibold">{selected?.name ?? "Select model"}</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 uppercase font-mono border border-zinc-200 dark:border-zinc-700 shrink-0">
+          <span className="min-w-0 break-words text-left font-semibold">{selected?.name ?? "Select model"}</span>
+          <span className="hidden shrink-0 rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 sm:inline">
             {selected?.provider}
           </span>
         </div>

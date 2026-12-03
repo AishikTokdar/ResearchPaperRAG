@@ -24,6 +24,8 @@ export interface AnalysisProgress {
   chunks?: number;
   elapsed_seconds?: number;
   limited?: boolean;
+  models_used?: { provider: string; model: string }[];
+  source_index_id?: string;
 }
 export const INITIAL_ANALYSIS_PROGRESS: AnalysisProgress = {
   stage: "prepare", percent: 0, message: "Sending sources to the analysis pipeline",

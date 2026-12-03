@@ -54,6 +54,7 @@ export const SUPPORTED_FILE_TYPES = {
 export const NAV_LINKS = [
   { href: "/", label: "Home" },
   { href: "/chat", label: "Workspace" },
+  { href: "/about", label: "About Me" },
 ] as const;
 
 export const SOCIAL_LINKS = {
@@ -94,9 +95,9 @@ export const FEATURES = [
       "Export structured gap reports instantly into clean PDF print documents, raw Markdown, or plain text files.",
   },
   {
-    title: "4 Free-Tier AI Providers",
+    title: "3 Free-Tier AI Providers",
     description:
-      "Free-tier inference through Gemini, Groq, SambaNova, and OpenRouter.",
+      "Free-tier inference through Gemini, Groq, and OpenRouter.",
   },
   {
     title: "FAISS Vector Indexing",

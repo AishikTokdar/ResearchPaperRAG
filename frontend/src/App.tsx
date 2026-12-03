@@ -9,9 +9,10 @@ import { BackendOfflineBanner } from "@/components/layout/backend-offline-banner
 import { HomePage } from "@/pages/home";
 import { ChatPage } from "@/pages/chat";
 import { ApiStatusPage } from "@/pages/api-status";
+import { AboutPage } from "@/pages/about";
+import { TermsPage } from "@/pages/terms";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { GlobalBackground } from "@/components/ui/global-background";
 
 function AppFallback() {
   return (
@@ -38,7 +39,6 @@ function App() {
       <ThemeProvider>
         <HealthProvider>
           <BrowserRouter>
-            <GlobalBackground />
             <TooltipProvider delayDuration={350}>
               <Toaster />
               <ScrollToTop />
@@ -49,6 +49,8 @@ function App() {
                     <Route path="/" element={<HomePage />} />
                     <Route path="/chat" element={<ChatPage />} />
                     <Route path="/api-status" element={<ApiStatusPage />} />
+                    <Route path="/about" element={<AboutPage />} />
+                    <Route path="/terms" element={<TermsPage />} />
                     <Route path="*" element={<HomePage />} />
                   </Routes>
                 </AnimatePresence>

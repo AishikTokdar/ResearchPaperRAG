@@ -1,21 +1,32 @@
 import { Link } from "react-router-dom";
-import { Github, Linkedin } from "lucide-react";
+import { ArrowUpRight, Github, Linkedin } from "lucide-react";
 import {
   APP_CONFIG,
   NAV_LINKS,
   SOCIAL_LINKS,
-  TECH_STACK,
 } from "@/lib/constants";
+import { Button } from "@/components/ui/button";
+import { MotionArtwork } from "./motion-artwork";
+import type { PageScene } from "@/components/ui/global-background";
 
-export function Footer() {
+const nextSteps: Record<PageScene, { heading: string; description: string; href: string; label: string }> = {
+  discovery: { heading: "Start with a question.", description: "Bring a research topic or upload the papers you want to compare.", href: "/chat", label: "Open research workspace" },
+  workspace: { heading: "See how your report is made.", description: "Follow the six steps from choosing papers to checking the citations.", href: "/#how-it-works", label: "Explore the workflow" },
+  status: { heading: "Back to your research.", description: "Search, select, and analyze papers in the workspace.", href: "/chat", label: "Return to workspace" },
+  about: { heading: "Take a look behind the scenes.", description: "Explore how ResearchPaperRAG selects evidence and builds its reports.", href: "/#how-it-works", label: "Explore the workflow" },
+  terms: { heading: "Questions about these terms?", description: "Find the project maintainer and links to the source repository.", href: "/about", label: "About the maintainer" },
+};
+
+export function Footer({ scene }: { scene: PageScene }) {
+  const next = nextSteps[scene];
   return (
     <footer className="brand-footer mt-auto border-t border-zinc-200 dark:border-zinc-800 bg-[var(--bg-main)] transition-colors">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
           <div className="md:col-span-2 space-y-4">
             <Link to="/" className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl overflow-hidden flex items-center justify-center p-0.5 border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-950 shadow-xs">
-                <img src="/logo.svg" alt="ResearchPaperRAG logo" className="h-full w-full object-contain" />
+              <div className="site-logo">
+                <img src="/logo.svg" alt="" className="h-full w-full object-contain" />
               </div>
               <span className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
                 {APP_CONFIG.name}
@@ -66,26 +77,28 @@ export function Footer() {
 
           <div>
             <h3 className="text-sm font-medium text-zinc-500 dark:text-zinc-500 mb-4">
-              Built With
+              Resources
             </h3>
             <ul className="space-y-2.5">
-              {TECH_STACK.slice(0, 5).map((tech) => (
-                <li key={tech.name}>
-                  <span className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
-                    {tech.name}
-                    <span className="text-xs text-zinc-400 dark:text-zinc-600 dark:text-zinc-400">
-                      ({tech.category})
-                    </span>
-                  </span>
-                </li>
-              ))}
+              <li><Link to="/api-status" className="site-text-link">API Status</Link></li>
+              <li><Link to="/terms" className="site-text-link">Terms and Conditions</Link></li>
+              <li><a href={SOCIAL_LINKS.repository} className="site-text-link" target="_blank" rel="noopener noreferrer">Source code</a></li>
             </ul>
           </div>
         </div>
 
-        <div className="mt-12 border-t border-zinc-200 dark:border-zinc-800 pt-6 flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-500">
-          <span>&copy; {new Date().getFullYear()} {APP_CONFIG.name}. All rights reserved.</span>
-          <span>Open Source Document Intelligence</span>
+        <div className="site-motion-finale">
+          <div>
+            <h2 className="editorial-title">{next.heading}</h2>
+            <p>{next.description}</p>
+            <Button asChild><Link to={next.href}>{next.label} <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link></Button>
+          </div>
+          <MotionArtwork scene={scene} size="wide" />
+        </div>
+
+        <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-color)] pt-6 text-xs text-[var(--text-muted)]">
+          <span>&copy; {new Date().getFullYear()} {APP_CONFIG.author}</span>
+          <a href={`${SOCIAL_LINKS.repository}/blob/HEAD/LICENSE`} className="site-text-link" target="_blank" rel="noopener noreferrer">MIT License</a>
         </div>
       </div>
     </footer>

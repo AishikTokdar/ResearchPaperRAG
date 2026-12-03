@@ -276,8 +276,15 @@ export const api = {
     );
   },
 
-  async clearFollowup(signal?: AbortSignal): Promise<void> {
-    await fetchWithErrorHandling(joinApiUrl(API_ENDPOINTS.CHAT_FOLLOWUP), { method: "DELETE", signal });
+  async clearFollowup(signal?: AbortSignal, sourceIndexId?: string): Promise<void> {
+    const path = sourceIndexId
+      ? `${API_ENDPOINTS.CHAT_FOLLOWUP}?source_index_id=${encodeURIComponent(sourceIndexId)}`
+      : API_ENDPOINTS.CHAT_FOLLOWUP;
+    await fetchWithErrorHandling(joinApiUrl(path), { method: "DELETE", signal });
+  },
+
+  async deleteResearchSession(): Promise<void> {
+    await fetchWithErrorHandling(joinApiUrl("/api/research/session"), { method: "DELETE" });
   },
 
   async chatFollowup(
@@ -286,6 +293,7 @@ export const api = {
     modelName: string = DEFAULT_MODEL_ID,
     apiKey?: string,
     signal?: AbortSignal,
+    sourceIndexId?: string,
   ): Promise<ChatFollowupResponse> {
     return fetchWithErrorHandling<ChatFollowupResponse>(
       joinApiUrl(API_ENDPOINTS.CHAT_FOLLOWUP),
@@ -296,6 +304,7 @@ export const api = {
           question,
           provider,
           model_name: modelName,
+          source_index_id: sourceIndexId,
           api_key: apiKey,
         }),
         signal,

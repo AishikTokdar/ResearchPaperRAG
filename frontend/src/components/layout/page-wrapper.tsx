@@ -3,10 +3,12 @@ import { motion, MotionConfig, useReducedMotion, type Variants } from "framer-mo
 import { cn } from "@/lib/utils";
 import { Header } from "./header";
 import { Footer } from "./footer";
+import { PageBackdrop, type PageScene } from "@/components/ui/global-background";
 
 export interface PageWrapperProps {
   children: React.ReactNode;
-  showBackground?: boolean;
+  title?: string;
+  scene: PageScene;
   showFooter?: boolean;
   className?: string;
   noAnimation?: boolean;
@@ -37,12 +39,17 @@ const pageVariants: Variants = {
 
 export function PageWrapper({
   children,
+  title,
+  scene,
   showFooter = true,
   className,
   noAnimation = false,
   clipHorizontal = true,
 }: PageWrapperProps) {
   const reducedMotion = useReducedMotion();
+  React.useEffect(() => {
+    document.title = title ? `${title} | ResearchPaperRAG` : "ResearchPaperRAG | Research and citation workspace";
+  }, [title]);
   const content = (
     <main id="main-content" tabIndex={-1} className={cn("flex-1 min-h-0", className)}>{children}</main>
   );
@@ -50,11 +57,24 @@ export function PageWrapper({
   return (
     <MotionConfig reducedMotion="user">
       <div
+        data-page-scene={scene}
+        onPointerMove={(event) => {
+          if (reducedMotion || event.pointerType === "touch") return;
+          const horizontal = (event.clientX / window.innerWidth - 0.5) * 54;
+          const vertical = (event.clientY / window.innerHeight - 0.5) * 36;
+          event.currentTarget.style.setProperty("--scene-x", `${horizontal}px`);
+          event.currentTarget.style.setProperty("--scene-y", `${vertical}px`);
+        }}
+        onPointerLeave={(event) => {
+          event.currentTarget.style.removeProperty("--scene-x");
+          event.currentTarget.style.removeProperty("--scene-y");
+        }}
         className={cn(
           "min-h-screen w-full flex flex-col relative app-shell text-zinc-900 dark:text-zinc-100 transition-colors duration-250",
           clipHorizontal ? "overflow-x-clip" : "overflow-x-visible",
         )}
       >
+        <PageBackdrop scene={scene} />
         <a href="#main-content" className="skip-link">Skip to content</a>
         <Header />
 
@@ -72,7 +92,7 @@ export function PageWrapper({
           </motion.div>
         )}
 
-        {showFooter && <Footer />}
+        {showFooter && <Footer scene={scene} />}
       </div>
     </MotionConfig>
   );

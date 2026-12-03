@@ -22,8 +22,8 @@ export function ApiNavDropdown({ className }: { className?: string }) {
           className={cn(
             "flex items-center gap-1 text-sm font-medium transition-colors px-2.5 py-2.5 rounded-lg",
             onApiStatus
-              ? "text-zinc-900 dark:text-zinc-100 bg-zinc-100 dark:bg-zinc-800/60"
-              : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-900",
+              ? "text-[var(--accent)] bg-[var(--bg-surface)]"
+              : "text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-surface)]",
             className,
           )}
         >
@@ -33,7 +33,7 @@ export function ApiNavDropdown({ className }: { className?: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="w-48 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-md p-1 rounded-xl"
+        className="w-48 bg-[var(--bg-card)] border border-[var(--border-color)] shadow-md p-1 rounded-xl"
       >
         <DropdownMenuItem
           className="gap-2 cursor-pointer text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:bg-zinc-100 dark:focus:bg-zinc-800 rounded-lg p-2"

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useReducedMotion } from "framer-motion";
 import {
   Search,
@@ -23,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { PageWrapper, SectionWrapper } from "@/components/layout/page-wrapper";
+import { MotionArtwork } from "@/components/layout/motion-artwork";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { resetChatApiSessionId } from "@/lib/chat-session";
@@ -46,6 +48,7 @@ const MIN_YEAR = CURRENT_YEAR - 2;
 
 export function ChatPage() {
   const reducedMotion = useReducedMotion();
+  const { hash } = useLocation();
   const [searchError, setSearchError] = React.useState<string | null>(null);
   const [searchNotice, setSearchNotice] = React.useState<string | null>(null);
   const [hasSearched, setHasSearched] = React.useState(false);
@@ -85,10 +88,12 @@ export function ChatPage() {
   }, [isAnalyzing]);
   const [report, setReport] = React.useState<string | null>(null);
   const [reportTopic, setReportTopic] = React.useState("");
+  const [reportProgress, setReportProgress] = React.useState<Partial<AnalysisProgress>>({});
 
   const [chatMessages, setChatMessages] = React.useState<ChatMessageItem[]>([]);
   const [chatInput, setChatInput] = React.useState("");
   const [isAsking, setIsAsking] = React.useState(false);
+  const [isDeletingSession, setIsDeletingSession] = React.useState(false);
   const chatEndRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -105,6 +110,7 @@ export function ChatPage() {
     if (selectedModelObj.id === activeModelObj.id) return;
     setActiveModelObj(selectedModelObj);
     setReport(null);
+    setReportProgress({});
     setChatMessages([]);
     setAnalysisStatus("idle");
     setAnalysisProgress(INITIAL_ANALYSIS_PROGRESS);
@@ -114,7 +120,7 @@ export function ChatPage() {
 
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (searchController.current) return;
+    if (searchController.current || isDeletingSession) return;
     if (!topicQuery.trim()) {
       toast.error("Please enter a research topic or question.");
       return;
@@ -137,10 +143,12 @@ export function ChatPage() {
         }
       });
 
-      const unavailable = res.source_status?.filter((source) => source.status !== "ok").map((source) => source.source) ?? [];
+      const unavailable = res.source_status?.filter((source) => source.status !== "ok") ?? [];
       setSearchNotice(
-        recentPapers.length < 3 && unavailable.length > 0
-          ? `Some sources could not be reached: ${unavailable.join(", ")}. You can use these results or try searching again.`
+        unavailable.length > 0
+          ? `Search was incomplete. ${unavailable.map(({ source, status }) =>
+            `${source} (${status === "rate_limited" ? "rate limited" : status === "timeout" ? "timed out" : "unavailable"})`
+          ).join(", ")}.`
           : null
       );
       setHasSearched(true);
@@ -151,7 +159,9 @@ export function ChatPage() {
       if (recentPapers.length > 0) {
         toast.success(`Found ${recentPapers.length} papers matching your topic.`);
       } else {
-        toast.warning(`No papers found matching your topic from ${MIN_YEAR} to ${CURRENT_YEAR}.`);
+        toast.warning(unavailable.length
+          ? "The available databases returned no papers."
+          : `No papers found matching your topic from ${MIN_YEAR} to ${CURRENT_YEAR}.`);
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -227,7 +237,7 @@ export function ChatPage() {
   const totalActivePapers = selectedFetchedPapers.length + uploadedFiles.length;
 
   const handleRunAnalysis = async () => {
-    if (analysisController.current || isSearching || isAsking) return;
+    if (analysisController.current || isSearching || isAsking || isDeletingSession) return;
     if (totalActivePapers === 0) {
       toast.error("Please select at least one paper before running analysis.");
       return;
@@ -237,9 +247,6 @@ export function ChatPage() {
       return;
     }
 
-    setReport(null);
-    setChatMessages([]);
-    setChatInput("");
     setIsAnalyzing(true);
     const controller = new AbortController();
     analysisController.current = controller;
@@ -267,6 +274,9 @@ export function ChatPage() {
       setAnalysisStatus("complete");
       setReport(result.report);
       setReportTopic(analysisTopic);
+      setReportProgress(result.progress);
+      setChatMessages([]);
+      setChatInput("");
       toast.success(result.progress.limited ? "Report ready with limited source evidence." : "Research paper analysis and gap report generated.");
     } catch (err) {
       const message = controller.signal.aborted ? "Analysis stopped. You can run it again when ready." : (err as Error).message || "Failed to generate research report.";
@@ -282,7 +292,7 @@ export function ChatPage() {
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || followupController.current || isAsking || isAnalyzing || !report) return;
+    if (!chatInput.trim() || followupController.current || isAsking || isAnalyzing || isDeletingSession || !report) return;
     const controller = new AbortController();
     followupController.current = controller;
 
@@ -294,7 +304,10 @@ export function ChatPage() {
     setIsAsking(true);
 
     try {
-      const res = await api.chatFollowup(q, activeModelObj.provider, activeModelObj.id, undefined, controller.signal);
+      const res = await api.chatFollowup(
+        q, activeModelObj.provider, activeModelObj.id, undefined, controller.signal,
+        reportProgress.source_index_id,
+      );
       if (controller.signal.aborted) return;
       const assistantMsg: ChatMessageItem = {
         id: String(Date.now() + 1),
@@ -313,8 +326,22 @@ export function ChatPage() {
     }
   };
 
-  const handleClearSession = () => {
+  const handleClearSession = async () => {
+    if (isDeletingSession) return;
+    setIsDeletingSession(true);
+    try {
+      await api.deleteResearchSession();
+    } catch (error) {
+      toast.error((error as Error).message || "The session could not be deleted. Please retry.");
+      return;
+    } finally {
+      setIsDeletingSession(false);
+    }
     resetChatApiSessionId();
+    setTopicQuery("");
+    setReportTopic("");
+    setReportProgress({});
+    setChatInput("");
     setSearchNotice(null);
     setFetchedPapers([]);
     setSelectedPaperIds(new Set());
@@ -326,26 +353,27 @@ export function ChatPage() {
     setAnalysisError(null);
     setSearchError(null);
     setHasSearched(false);
-    toast.info("Session reset.");
+    toast.info("Research session deleted.");
   };
 
   return (
-    <PageWrapper showBackground showFooter className="w-full min-h-screen">
+    <PageWrapper scene="workspace" title="Research Workspace" className="w-full min-h-screen">
       <SectionWrapper className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        <div className="workspace-heading flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+        <div className="workspace-heading workspace-heading-motion">
           <div className="max-w-2xl space-y-3">
             <p className="section-kicker">Research workspace</p>
-            <h1 className="plain-heading text-3xl font-semibold tracking-tight sm:text-4xl">Research Gap Analyzer</h1>
+            <h1 className="plain-heading editorial-title text-4xl sm:text-5xl">Research Gap Analyzer</h1>
             <p className="max-w-xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">Choose your sources, read the analysis, and follow the questions it raises.</p>
           </div>
           <nav aria-label="Workspace sections" className="workspace-jumps">
-            <a href="#sources" aria-current={!report && !isAnalyzing ? "step" : undefined}>Sources</a>
-            <a href="#report" aria-current={isAnalyzing || report ? "step" : undefined}>Report</a>
-            <a href="#follow-up">Follow-up</a>
+            <Link to="#sources" aria-current={(hash ? hash === "#sources" : !report && !isAnalyzing) ? "location" : undefined}>Sources</Link>
+            <Link to="#report" aria-current={(hash ? hash === "#report" : isAnalyzing || !!report) ? "location" : undefined}>Report</Link>
+            <Link to="#follow-up" aria-current={hash === "#follow-up" ? "location" : undefined}>Follow-up</Link>
           </nav>
+          <MotionArtwork scene="workspace" sourceCount={totalActivePapers} />
         </div>
 
-        <div className="workspace-toolbar p-3 sm:p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="workspace-toolbar flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
           <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm flex-1 min-w-0">
             <span className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5 shrink-0">
               <Sliders className="w-4 h-4 text-indigo-500" /> Analysis model
@@ -355,7 +383,10 @@ export function ChatPage() {
               <ModelSelector
                 disabled={isAnalyzing || isAsking}
                 value={selectedModelObj.id}
-                onChange={(m) => setSelectedModelObj(m)}
+                onChange={(model, origin) => {
+                  setSelectedModelObj(model);
+                  if (origin === "catalog") setActiveModelObj(model);
+                }}
               />
             </div>
 
@@ -372,14 +403,14 @@ export function ChatPage() {
             <p className="text-xs text-[var(--text-muted)]">In use: <strong className="font-medium text-[var(--text-main)]">{activeModelObj.name}</strong>{selectedModelObj.id !== activeModelObj.id && <span className="ml-2">Save to apply your selection.</span>}</p>
           </div>
 
-          <Button variant="outline" size="sm" disabled={isAnalyzing || isAsking || isSearching} onClick={handleClearSession} className="gap-1.5 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 border-zinc-300 dark:border-zinc-700 shrink-0">
+          <Button variant="outline" size="sm" disabled={isAnalyzing || isAsking || isSearching || isDeletingSession} onClick={handleClearSession} className="shrink-0 self-start gap-1.5 border-zinc-300 text-zinc-600 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-100 sm:self-center">
             <RotateCcw className="w-3.5 h-3.5" /> Clear Session
           </Button>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
           <div id="sources" className="min-w-0 lg:col-span-5 xl:col-span-4 space-y-5">
-            <fieldset hidden={isAnalyzing} disabled={isAnalyzing || isAsking} className="min-w-0 space-y-5 disabled:opacity-60">
+            <fieldset hidden={isAnalyzing} disabled={isAnalyzing || isAsking || isDeletingSession} className="min-w-0 space-y-5 disabled:opacity-60">
             <div className="source-tabs" role="group" aria-label="Source input method">
               <button
                 type="button"
@@ -431,7 +462,7 @@ export function ChatPage() {
                     </select>
                   </div>
 
-                  <Button type="submit" disabled={isSearching} className="w-full gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm">
+                  <Button type="submit" disabled={isSearching} className="w-full gap-2 font-semibold shadow-sm">
                     {isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                     {isSearching ? "Fetching Recent Papers..." : "Search Research Papers"}
                   </Button>
@@ -541,9 +572,14 @@ export function ChatPage() {
                 <label htmlFor="research-pdfs" className="workspace-label">
                   Upload Custom Research Papers (PDF)
                 </label>
+                <p id="research-pdf-privacy" className="text-sm text-muted-foreground">
+                  Analysis sends your question and relevant PDF excerpts to a model provider.
+                  Upload only documents you have permission to share.
+                </p>
                 <div className="border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-6 text-center hover:border-indigo-500/50 transition-colors cursor-pointer relative bg-zinc-50 dark:bg-zinc-950/50">
                   <input
                     id="research-pdfs"
+                    aria-describedby="research-pdf-privacy"
                     type="file"
                     accept=".pdf"
                     multiple
@@ -613,8 +649,8 @@ export function ChatPage() {
 
               <Button
                 onClick={handleRunAnalysis}
-                disabled={isAnalyzing || isSearching || isAsking || totalActivePapers === 0 || totalActivePapers > MAX_SELECTED_PAPERS}
-                className="w-full h-auto min-h-11 whitespace-normal py-3 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md gap-2"
+                disabled={isAnalyzing || isSearching || isAsking || isDeletingSession || totalActivePapers === 0 || totalActivePapers > MAX_SELECTED_PAPERS}
+                className="w-full h-auto min-h-11 whitespace-normal py-3 text-sm font-semibold shadow-md gap-2"
               >
                 {isAnalyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
                 {isAnalyzing ? "Analyzing Papers..." : "Run Multi-Paper Gap Analysis"}
@@ -633,7 +669,14 @@ export function ChatPage() {
           <div className="workspace-report min-w-0 lg:col-span-7 xl:col-span-8 space-y-6">
             <div id="report" className="workspace-panel p-5 sm:p-8 space-y-4">
               {report ? (
-                <ReportRenderer report={report} topic={reportTopic} />
+                <>
+                  {!!reportProgress.models_used?.length && (
+                    <p className="text-xs text-muted-foreground">
+                      Generated with {reportProgress.models_used.map(({ provider, model }) => `${provider} · ${model}`).join(", ")}
+                    </p>
+                  )}
+                  <ReportRenderer key={reportProgress.source_index_id ?? report} report={report} topic={reportTopic} />
+                </>
               ) : analysisStatus === "running" || analysisStatus === "error" ? (
                 <ReportGenerationPreview progress={analysisProgress} status={analysisStatus} error={analysisError} />
               ) : (
@@ -658,14 +701,14 @@ export function ChatPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={isAsking || isAnalyzing}
+                    disabled={isAsking || isAnalyzing || isDeletingSession}
                     onClick={async () => {
                       if (followupController.current) return;
                       const controller = new AbortController();
                       followupController.current = controller;
                       setIsAsking(true);
                       try {
-                        await api.clearFollowup(controller.signal);
+                        await api.clearFollowup(controller.signal, reportProgress.source_index_id);
                         if (controller.signal.aborted) return;
                         setChatMessages([]);
                         setChatInput("");
@@ -709,7 +752,7 @@ export function ChatPage() {
                         <div
                           className={`p-3.5 rounded-2xl max-w-[85%] leading-relaxed ${
                             msg.sender === "user"
-                              ? "bg-indigo-600 text-white rounded-br-none"
+                              ? "bg-[var(--accent)] text-[color:var(--accent-fg)] rounded-br-none"
                               : "bg-zinc-100 dark:bg-zinc-800/90 text-zinc-800 dark:text-zinc-200 rounded-bl-none border border-zinc-200 dark:border-zinc-700"
                           }`}
                         >
@@ -749,7 +792,7 @@ export function ChatPage() {
                 <input
                   type="text"
                   id="follow-up-question"
-                  disabled={isAnalyzing || isAsking || !report}
+                  disabled={isAnalyzing || isAsking || isDeletingSession || !report}
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   aria-label="Follow-up question"
@@ -757,7 +800,7 @@ export function ChatPage() {
                   placeholder="Ask a follow-up question..."
                   className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl px-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
-                <Button type="submit" aria-label="Send follow-up question" disabled={isAnalyzing || isAsking || !report || !chatInput.trim()} className="gap-1 bg-indigo-600 hover:bg-indigo-700 text-white">
+                <Button type="submit" aria-label="Send follow-up question" disabled={isAnalyzing || isAsking || isDeletingSession || !report || !chatInput.trim()} className="gap-1">
                   {isAsking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 </Button>
               </form>

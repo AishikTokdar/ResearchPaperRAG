@@ -1,5 +1,5 @@
 import modelCatalog from "@/lib/model-catalog.json";
-import { Globe, Sparkles, Layers, Zap } from "lucide-react";
+import { Globe, Sparkles, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { Badge } from "@/components/ui/badge";
@@ -8,18 +8,14 @@ import { SectionWrapper } from "@/components/layout/page-wrapper";
 type ProviderBlock = {
   name: string;
   icon: LucideIcon;
-  description: string;
   models: string[];
-  badge: string;
 };
 
-const icons: Record<string, LucideIcon> = { gemini: Sparkles, groq: Zap, sambanova: Layers, openrouter: Globe };
-const labels: Record<string, string> = { gemini: "Google Gemini", groq: "Groq", sambanova: "SambaNova", openrouter: "OpenRouter" };
+const icons: Record<string, LucideIcon> = { gemini: Sparkles, groq: Zap, openrouter: Globe };
+const labels: Record<string, string> = { gemini: "Google Gemini", groq: "Groq", openrouter: "OpenRouter" };
 const providers: ProviderBlock[] = modelCatalog.providers.map(provider => ({
   name: labels[provider.name] || provider.name, icon: icons[provider.name] || Globe,
-  description: "Free API tier, subject to account eligibility and quotas.",
   models: provider.models.map(model => model.name),
-  badge: "Free tier",
 }));
 
 export function ModelsSection() {
@@ -31,7 +27,7 @@ export function ModelsSection() {
           Supported AI Models &amp; Providers
         </h2>
         <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 max-w-2xl mx-auto">
-          Four providers with documented free API tiers (Gemini, Groq, SambaNova, OpenRouter). The workspace shows which are configured on this server.
+          Free-tier models are subject to provider quotas. The workspace shows which models are enabled on this server.
         </p>
       </div>
 
@@ -51,12 +47,9 @@ export function ModelsSection() {
                     </h3>
                   </div>
                   <Badge variant="success" size="sm">
-                    {provider.badge}
+                    Free tier
                   </Badge>
                 </div>
-                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                  {provider.description}
-                </p>
                 <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800">
                   <div className="flex flex-wrap gap-1">
                     {provider.models.map((m) => (

@@ -5,29 +5,43 @@
 @layer base {
   :root {
     --radius-card: 10px;
-    --bg-main: #f7f7f3;
-    --bg-surface: #efefea;
+    --bg-main: #f4f7fc;
+    --bg-surface: #e6edf9;
     --bg-card: #ffffff;
-    --border-color: #ddded7;
-    --text-main: #09090b;
-    --text-muted: #626961;
-    --text-subtle: #a1a1aa;
-    --accent: #305d4d;
-    --accent-hover: #244a3c;
+    --border-color: #cbd7e9;
+    --text-main: #14213b;
+    --text-muted: #4d5e78;
+    --text-subtle: #64728b;
+    --accent: #2746ad;
+    --accent-hover: #1c368f;
     --accent-fg: #ffffff;
+    --canvas-glow: #d0e4fb;
+    --canvas-grid: #35589030;
+    --paper-ink: #172f53;
+    --paper-meta: #395780;
+    --paper-bg: #fdfdff;
+    --paper-mark: #cce7fe;
+    --beam: #3673d4;
   }
 
   html.dark {
-    --bg-main: #171917;
-    --bg-surface: #222522;
-    --bg-card: #1d201d;
-    --border-color: #353a35;
-    --text-main: #f4f4f5;
-    --text-muted: #a1a1aa;
+    --bg-main: #15101b;
+    --bg-surface: #2b1d34;
+    --bg-card: #211829;
+    --border-color: #51395b;
+    --text-main: #f8effa;
+    --text-muted: #c4b4cd;
     --text-subtle: #71717a;
-    --accent: #a5c5b3;
-    --accent-hover: #c2dacb;
-    --accent-fg: #09090b;
+    --accent: #edc1ff;
+    --accent-hover: #f5daff;
+    --accent-fg: #281332;
+    --canvas-glow: #563763;
+    --canvas-grid: #d5a7e755;
+    --paper-ink: #381e42;
+    --paper-meta: #754483;
+    --paper-bg: #faf0fc;
+    --paper-mark: #ebc9fa;
+    --beam: #e39cfc;
   }
 
   * {
@@ -196,7 +210,7 @@
 
 @layer base {
   :where(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  ::selection { background: rgb(99 139 113 / 0.22); }
+  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 }
 @layer utilities {
   html.dark .workspace-panel .text-zinc-500 { color: var(--text-muted); }

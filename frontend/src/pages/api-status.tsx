@@ -1,16 +1,16 @@
 import * as React from "react";
 import {
-  Activity,
   BookOpen,
+  ChevronDown,
   ExternalLink,
   FileJson2,
   RefreshCw,
-  Server,
   ServerOff,
   ShieldCheck,
   Cpu,
 } from "lucide-react";
 import { PageWrapper, SectionWrapper } from "@/components/layout/page-wrapper";
+import { MotionArtwork } from "@/components/layout/motion-artwork";
 import { GlassCard, GlassCardContent } from "@/components/ui/glass-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { joinApiUrl } from "@/lib/constants";
 import { resolveApiBaseUrl } from "@/lib/env";
 import { useHealth } from "@/context/health-context";
 import type { RuntimeSummary, RuntimeProviderRow } from "@/types";
+import { moveXraySpotlight, resetXraySpotlight } from "@/lib/xray-motion";
 
 export function ApiStatusPage() {
   const { isOffline, isProlongedOffline, checkNow } = useHealth();
@@ -26,6 +27,8 @@ export function ApiStatusPage() {
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
+  const [checkedAt, setCheckedAt] = React.useState<Date | null>(null);
+  const [providerFilter, setProviderFilter] = React.useState<"all" | "needs-attention">("all");
   const activeApiUrl = resolveApiBaseUrl() || window.location.origin;
 
   const load = React.useCallback(async (isRefresh: boolean) => {
@@ -39,6 +42,7 @@ export function ApiStatusPage() {
       setErr(e instanceof Error ? e.message : "Failed to load");
       setData(null);
     } finally {
+      setCheckedAt(new Date());
       setLoading(false);
       setRefreshing(false);
     }
@@ -49,6 +53,10 @@ export function ApiStatusPage() {
   }, [load]);
 
   const docsUrl = joinApiUrl("/docs");
+  const apiStatus = data?.status ?? (loading ? "Checking…" : "Offline");
+  const statusTitle = apiStatus === "ok" ? "Operational" : apiStatus.charAt(0).toUpperCase() + apiStatus.slice(1);
+  const providers = data?.providers_detail ?? [];
+  const visibleProviders = providers.filter((provider) => providerFilter === "all" || provider.status !== "working");
 
   const getStatusLabel = (status: string) => {
     switch (status) {
@@ -88,23 +96,18 @@ export function ApiStatusPage() {
   };
 
   return (
-    <PageWrapper>
+    <PageWrapper scene="status" title="API Status">
       <SectionWrapper>
         <p className="section-kicker">Service overview</p>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Activity className="w-5 h-5 text-indigo-500" />
-              <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
-                Backend System Status
-              </h1>
-            </div>
+            <h1 className="editorial-title mb-2 text-4xl sm:text-6xl">Backend system <em className="text-[var(--accent)]">status.</em></h1>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono break-all">
               Base URL: <span className="font-semibold text-emerald-700 dark:text-emerald-400">{activeApiUrl}</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -143,9 +146,9 @@ export function ApiStatusPage() {
                     Could not establish a connection to <code className="font-mono bg-red-100 dark:bg-red-900/50 px-1 py-0.5 rounded text-[11px]">{activeApiUrl}</code>.
                     {isProlongedOffline && (
                       <span className="block mt-1 text-zinc-600 dark:text-zinc-400">
-                        • <strong>Cloud Sleep:</strong> If hosted on free tiers (like Hugging Face Spaces or Render), instances sleep after inactivity and need ~30–60 seconds to complete cold boot.
+                        • <strong>Hosted backend:</strong> A sleeping instance may need time to restart. Open its health endpoint and retry when it responds.
                         <br />
-                        • <strong>Local Development:</strong> Ensure your FastAPI backend server is running (<code className="font-mono text-[11px]">python -m uvicorn api.index:app --port 7860</code>).
+                        • <strong>Local development:</strong> From the project root, start FastAPI with <code className="font-mono text-[11px]">python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers</code>.
                       </span>
                     )}
                   </p>
@@ -168,20 +171,21 @@ export function ApiStatusPage() {
           </GlassCard>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <GlassCard padding="default">
-            <GlassCardContent className="space-y-1">
-              <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-                <span>API Status</span>
-                <Server className="w-4 h-4" />
-              </div>
-              <div className="text-lg font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <Badge variant={data?.status ? getStatusBadgeVariant(data.status) : (isOffline || err ? "destructive" : "secondary")}>
-                  {data?.status ?? (loading ? "Checking..." : isProlongedOffline ? "Backend Offline" : "Offline")}
-                </Badge>
-              </div>
-            </GlassCardContent>
-          </GlassCard>
+        <div className="xray-status-signal xray-spotlight mb-4" onPointerMove={moveXraySpotlight} onPointerLeave={resetXraySpotlight}>
+          <div>
+            <p className="section-kicker">API Status</p>
+            <p role="status" className="editorial-title text-4xl">{statusTitle}</p>
+            {checkedAt && <p className="mt-2 text-sm text-[var(--text-muted)]">Last checked <time dateTime={checkedAt.toISOString()}>{checkedAt.toLocaleTimeString()}</time></p>}
+          </div>
+          <div className="status-motion-side">
+            <Badge variant={data?.status ? getStatusBadgeVariant(data.status) : (isOffline || err ? "destructive" : "secondary")}>
+              {data ? "Connected" : loading ? "Checking" : "Unreachable"}
+            </Badge>
+            <MotionArtwork scene="status" signal={loading || refreshing ? "checking" : data ? "ready" : "offline"} />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
 
           <GlassCard padding="default">
             <GlassCardContent className="space-y-1">
@@ -220,32 +224,32 @@ export function ApiStatusPage() {
           </GlassCard>
         </div>
 
-        {data?.providers_detail && data.providers_detail.length > 0 && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              Configured Providers
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {data.providers_detail.map((prov: RuntimeProviderRow) => (
-                <GlassCard key={prov.id} padding="default">
-                  <GlassCardContent className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                        {prov.display_name}
-                      </h3>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        Status: <span>{getStatusLabel(prov.status)}</span>
-                      </p>
-                    </div>
-                    <Badge variant={getStatusBadgeVariant(prov.status)}>
-                      {getStatusLabel(prov.status)}
-                    </Badge>
-
-                  </GlassCardContent>
-                </GlassCard>
-              ))}
+        {providers.length > 0 && (
+          <section className="space-y-4" aria-labelledby="provider-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="provider-heading" className="editorial-title text-3xl">Configured providers</h2>
+              <div className="site-segments" role="group" aria-label="Provider filter">
+                <button type="button" aria-pressed={providerFilter === "all"} onClick={() => setProviderFilter("all")}>All providers</button>
+                <button type="button" aria-pressed={providerFilter === "needs-attention"} onClick={() => setProviderFilter("needs-attention")}>Needs attention</button>
+              </div>
             </div>
-          </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {visibleProviders.map((prov: RuntimeProviderRow) => (
+                <details key={prov.id} className="site-provider">
+                  <summary>
+                    <strong>{prov.display_name}</strong>
+                    <Badge variant={getStatusBadgeVariant(prov.status)}>{getStatusLabel(prov.status)}</Badge>
+                    <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </summary>
+                  <dl>
+                    <div><dt>Generation</dt><dd>{prov.llm_ready ? "Ready" : "Unavailable"}</dd></div>
+                    <div><dt>Embeddings</dt><dd>{prov.embedding_ready ? "Ready" : "Unavailable"}</dd></div>
+                  </dl>
+                </details>
+              ))}
+              {visibleProviders.length === 0 && <p role="status" className="text-sm text-[var(--text-muted)]">No providers need attention.</p>}
+            </div>
+          </section>
         )}
       </SectionWrapper>
     </PageWrapper>

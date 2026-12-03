@@ -10,51 +10,38 @@ interface ThemeContextType {
 }
 
 const STORAGE_KEY = "document-rag-theme";
+const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 
 const ThemeContext = React.createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = React.useState<Theme>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem(STORAGE_KEY) as Theme;
-      if (saved && ["dark", "light", "system"].includes(saved)) {
-        return saved;
-      }
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === "dark" || saved === "light" || saved === "system") return saved;
+    } catch {
+      // The theme can still be changed for this visit if storage is unavailable.
     }
     return "dark";
   });
 
-  const [isDark, setIsDark] = React.useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem(STORAGE_KEY) as Theme;
-      if (saved === "light") return false;
-      if (saved === "dark") return true;
-      return window.matchMedia("(prefers-color-scheme: dark)").matches;
-    }
-    return true;
-  });
+  const [prefersDark, setPrefersDark] = React.useState(
+    () => typeof window !== "undefined" && window.matchMedia(COLOR_SCHEME_QUERY).matches,
+  );
+  const isDark = theme === "dark" || (theme === "system" && prefersDark);
+
+  React.useEffect(() => {
+    const query = window.matchMedia(COLOR_SCHEME_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => setPrefersDark(event.matches);
+    query.addEventListener("change", handleChange);
+    return () => query.removeEventListener("change", handleChange);
+  }, []);
 
   React.useEffect(() => {
     const root = document.documentElement;
-
-    const applyTheme = (t: Theme) => {
-      const activeDark = t === "system"
-        ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        : t === "dark";
-
-      setIsDark(activeDark);
-
-      if (activeDark) {
-        root.classList.add("dark");
-        root.classList.remove("light");
-      } else {
-        root.classList.remove("dark");
-        root.classList.add("light");
-      }
-    };
-
-    applyTheme(theme);
-  }, [theme]);
+    root.classList.toggle("dark", isDark);
+    root.classList.toggle("light", !isDark);
+  }, [isDark]);
 
   const setTheme = React.useCallback((newTheme: Theme) => {
     try {
