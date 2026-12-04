@@ -1,18 +1,10 @@
-# Deploy the frontend
+# ResearchPaperRAG frontend
 
-## Cloudflare Pages: drag and drop
+Run the React workspace locally using the [project quickstart](../README.md#run-locally).
 
-1. Set your backend origin in `frontend/.env.local`:
+For Cloudflare Pages, set `VITE_API_BASE_URL` to the HTTPS origin of your backend before building. Set the backend's `CORS_ORIGINS` to the exact Pages origin and keep provider keys in backend secrets.
 
-   ```env
-   VITE_API_BASE_URL=https://YOUR-SPACE.hf.space
-   ```
+- **Direct Upload** — Run `npm ci` and `npm run build` from this directory, then upload `dist`.
+- **Git integration** — Set the root directory to `frontend`, use Node 24, run `npm run build`, and publish `dist`.
 
-2. Inside `frontend`, run `npm ci` once, then `npm run build`.
-3. Drag the resulting **`frontend/dist` folder** onto Cloudflare Pages Direct Upload.
-
-That is the complete upload workflow. `dist` includes the SPA redirects and all compiled assets. Do not upload the raw source folder or `node_modules`: Cloudflare drag-and-drop serves prebuilt files and does not run npm builds. Build again after changing the backend URL; setting variables in the Pages dashboard cannot change an existing local build.
-
-For automatic builds from source, connect the Git repository to Pages: root `frontend`, Node `24`, command `npm run build`, output `dist`, and set the same `VITE_API_BASE_URL` in Pages build settings.
-
-On Hugging Face set `CORS_ORIGINS` to the exact Pages origin. Keep provider keys only in Hugging Face Secrets. See [hosted setup](../docs/HOSTED_DEPLOYMENT.md), [local/Docker setup](../README.md), and [Cloudflare Direct Upload documentation](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+See the [hosted deployment guide](../docs/HOSTED_DEPLOYMENT.md) for the complete setup.

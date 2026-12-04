@@ -4,7 +4,7 @@ emoji: 📚
 colorFrom: gray
 colorTo: green
 sdk: gradio
-sdk_version: 6.32.0
+sdk_version: 6.33.0
 python_version: "3.12"
 app_file: app.py
 pinned: false
@@ -12,39 +12,26 @@ pinned: false
 
 # ResearchPaperRAG backend
 
-## Upload to Hugging Face directly
+The FastAPI service powers academic search, document indexing, and cited research reports. The frontend uses the API independently of the optional Gradio interfaces.
 
-Upload the contents of this entire `backend` folder into the root of your Gradio Space, just as before. Keep `README.md`, `app.py`, `app/`, `requirements.txt` and `requirements-api.txt` together at the Space root. No packaging script or separate dependency installation is needed: `requirements.txt` automatically installs the API plus Gradio/Spaces.
+## Run the API locally
 
-Keep your provider keys in Space Secrets and `CORS_ORIGINS` set to your exact Cloudflare Pages origin. Hugging Face's own runtime host is accepted automatically. The Gradio UI opens at `/gradio/`; `/health` and `/docs` expose the backend API. For updates, upload the backend files again; existing Space settings/secrets stay on the platform.
-
-Do not upload local `.env`, `.venv`, cache/index or uploaded-document folders. The default profile includes Gradio; Docker uses `requirements-api.txt` to retain its lean API-only installation.
-
-See the [simple frontend upload instructions](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/frontend/README.md) and [hosted deployment guide](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/HOSTED_DEPLOYMENT.md).
-
-The primary deployment is the FastAPI service in `app/main.py`, served by one Uvicorn worker. Use Python 3.12. Configuration is in `.env` or process environment; server credentials are never supplied by the browser.
-
-From this directory, after activating a virtual environment:
+Use Python 3.12 in a virtual environment. From this directory, copy `.env.example` to `.env` and configure a supported provider key.
 
 ```sh
-python -m pip install -r requirements-dev.txt
-# Copy .env.example to .env and set a real supported provider key.
+python -m pip install -r requirements-api.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
-For a service supervisor, use `--host 0.0.0.0 --workers 1` without reload. Do not use the removed/deprecated `uvicorn.workers` Gunicorn command. Docker starts this single-worker configuration and runs as an unprivileged user.
+Open `/` for the backend status page and usage counters. Use `/health` for liveness and `/docs` for the interactive API reference.
 
-The authoritative endpoint list, payloads and streaming events are in [API.md](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/API.md) and the running `/docs`, `/redoc`, `/openapi.json`. Key routes are `POST /api/papers/search`, `POST /api/papers/ingest`, `POST /api/analyze/gaps`, `POST /api/analyze/stream`, `POST /api/chat/followup`, `DELETE /api/chat/followup`, `POST /upload`, `GET /status`, `POST /ask`, `POST /ask/stream`, `GET /health`, `GET /models`, `GET /runtime-summary` and `GET /pipeline-info`.
+## Hugging Face Spaces
 
-All document/research operations require a UUID v4 `X-Chat-Session-Id`. It is a bearer capability, not login authentication. The main research engine and legacy PDF engine are independent; an upload to `/upload` does not populate the workspace's research engine.
+Upload the backend files to the root of a Gradio Space. Keep this README with `app.py`, `app/`, `requirements.txt`, and `requirements-api.txt`. Store provider keys in Space Secrets. Set `CORS_ORIGINS` to the exact frontend origin and exclude local environment files, virtual environments, caches, and document indexes from the upload.
 
-## Optional interfaces
+The builder supplies `spaces` and installs the configured Gradio version with its MCP extra. Use this repository's `requirements.txt`, which leaves `spaces` to the builder and pins Pydantic to the version the Gradio extra accepts. To fix a dependency conflict on an existing Space, replace the Space's root `requirements.txt` with this file and let the Space rebuild.
 
-The default `requirements.txt` includes Gradio/Spaces; `requirements-gradio.txt` remains a compatibility alias. Use either entrypoint:
+`app.py` serves the backend homepage at `/` and keeps the Gradio metadata endpoints available at `/config` and `/gradio_api/info`. To run the separate PDF-chat UI locally, install `requirements.txt` and run `python gradio_app.py`.
 
-- `python app.py`: a small Gradio status page at `/gradio/` mounted alongside the API, suitable for the explicit Hugging Face Gradio profile.
-- `python gradio_app.py`: the compatibility PDF-chat interface.
-
-Neither replaces the React research workspace. `spaces` is optional for CPU use; the compatibility adapter handles Gradio 6 messages. The full profile requires Gradio 6.32 or newer and Pillow 13 or newer. Its PDF UI initializes a new capability for every browser session, limits uploads before reading, and only displays source-checked completions. `main.py` delegates to the same session-isolated API as `app/main.py`.
-
-See [deployment](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/DEPLOYMENT.md), [verification](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/TESTING.md) for runtime limits and tested scope.
+- [Hosted deployment guide](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/HOSTED_DEPLOYMENT.md)
+- [API reference](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/API.md)

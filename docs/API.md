@@ -10,55 +10,61 @@ All document/research routes require `X-Chat-Session-Id: <UUID v4>`. Keep this c
 
 | Method/path | Input | Result / frontend integration |
 | --- | --- | --- |
-| GET `/`, `/health` | none | API process liveness; not a provider-connectivity guarantee |
+| GET `/` | optional `Accept: application/json` | Backend homepage with instance metrics and usage totals, or JSON API status when requested |
+| GET `/health` | none | API process liveness |
 | GET `/models` | none | Catalog and configured availability; model selector |
-| GET `/runtime-summary` | none | Provider policy/status, live token chunk sizes, counters; status page |
-| GET `/pipeline-info` | none | Seven deterministic/generative PDF chat stages; not eight report sections |
+| GET `/runtime-summary` | none | Provider status, runtime settings, and aggregate PDF chat and research report counters |
+| GET `/pipeline-info` | none | PDF chat pipeline stages |
 | POST `/api/papers/search` | JSON `query`, optional `limit_per_source` (1–10) | `papers`, `total_found`, `source_status`; workspace search |
 | POST `/api/papers/ingest` | JSON `fetched_papers: [{id}]`, 1–5 | Compatibility research index; only server-known IDs are trusted |
 | POST `/api/analyze/gaps` | JSON `topic`, optional `provider`, `model_name` | Compatibility JSON `report` from that session's research engine |
 | POST `/api/analyze/stream` | Multipart `topic`, `provider`, `model_name`, JSON-string `paper_ids`, optional repeated `files` | Main workspace preparation + report SSE; 1–5 combined sources |
-| POST `/api/chat/followup` | JSON `question`, optional `provider`, `model_name` | `answer`, based on the last research engine; workspace follow-up |
-| DELETE `/api/chat/followup` | session header | Clear server conversation context while retaining the research index/report topic |
+| POST `/api/chat/followup` | JSON `question`, optional `provider`, `model_name`, `source_index_id` | Grounded `answer`. Pass the report's `source_index_id` to detect a changed index |
+| DELETE `/api/chat/followup` | session header, optional `source_index_id` query parameter | Clear server conversation context while retaining the research index and report topic |
+| DELETE `/api/research/session` | session header | Delete the research index, search results and conversation context for this session |
 | POST `/upload` | Multipart repeated `files`, 1–3 PDFs | Legacy PDF index and per-file page/chunk counts |
 | GET `/status` | session header | Legacy PDF readiness, document count and boot ID |
 | POST `/ask` | JSON `question`, optional `model`, `include_sources`, `knowledge_mode` | Legacy grounded JSON answer and source labels |
 | POST `/ask/stream` | same JSON | Legacy token SSE plus final verified answer |
 | POST `/api/oversight` | Sentry envelope | Optional relay; 404 unless `TELEMETRY_TUNNEL_DSN` is configured; only that exact DSN is accepted |
 
-A search is not a full-text availability guarantee. `source_status` distinguishes `ok`, `timeout`, and `unavailable`. The server validates fetched PDFs independently of client-provided URLs. Missing full text falls back to explicitly scoped abstracts/metadata; metadata-only records cannot support synthesis.
+A search is not a full-text availability guarantee. `source_status` distinguishes `ok`, `timeout`, `rate_limited`, and `unavailable`. The server validates fetched PDFs independently of client-provided URLs. Missing full text falls back to explicitly scoped abstracts/metadata; metadata-only records cannot support synthesis.
+
+Report responses include `source_index_id` and `models_used` for generation during that request. Clients can send the index ID with follow-up requests. The API returns 409 if that index has since been replaced or removed.
 
 Questions are limited to 2,000 characters, search queries to 500, and combined uploaded PDF bytes to 50 MiB. Defaults also limit PDFs to 200 pages, 500,000 extracted characters and 1,000 indexed chunks per selection. Downloaded source PDFs have a separate 15 MiB download cap. Parser jobs have a 30-second timeout and Unix address-space/CPU limits. These limits can reject a selection rather than silently discarding its ending.
 
 ## Research example
 
 ```sh
-SID=00000000-0000-4000-8000-000000000001
-curl -H "X-Chat-Session-Id: $SID" -H 'Content-Type: application/json'   -d '{"query":"retrieval evaluation","limit_per_source":3}' http://127.0.0.1:8000/api/papers/search
-# Use IDs actually returned by that search:
-curl -N -H "X-Chat-Session-Id: $SID" -F 'topic=retrieval evaluation'   -F 'provider=gemini' -F 'model_name=gemini-3.8-flash'   -F 'paper_ids=["<server-returned-id>"]' -F 'files=@paper.pdf'   http://127.0.0.1:8000/api/analyze/stream
+SID=$(python -c 'import uuid; print(uuid.uuid4())')
+curl -H "X-Chat-Session-Id: $SID" -H 'Content-Type: application/json' \
+  -d '{"query":"retrieval evaluation","limit_per_source":3}' \
+  http://127.0.0.1:8000/api/papers/search
+
+# Replace the placeholder with an ID returned by the search in this session.
+curl -N -H "X-Chat-Session-Id: $SID" -F 'topic=retrieval evaluation' \
+  -F 'provider=gemini' -F 'model_name=gemini-4-hydrogen' \
+  -F 'paper_ids=["<server-returned-id>"]' -F 'files=@paper.pdf' \
+  http://127.0.0.1:8000/api/analyze/stream
 ```
 
 For uploads alone use `paper_ids=[]`. PowerShell users should invoke `curl.exe` with suitable shell quoting, or use an HTTP client; the examples above use POSIX shell syntax. Never send caller API keys: request fields reject them.
 
 ## Streaming contracts
 
-Research SSE emits `progress`, `heartbeat`, `done`, `error`. Progress includes weighted milestone `percent`, stage/message, elapsed seconds and, when observed, current/completed sections and drafted word counts. Milestone percentages and ETA are estimates. Only `done` means completion and carries the final grounded report; `limited` marks partial/insufficient evidence. EOF without `done`/`error` is an interruption. Disconnects cancel generation and signal preparation cancellation between documents/stages; already running CPU work retains its worker slot until exit.
+| Endpoint | Events | Completion |
+| --- | --- | --- |
+| `/api/analyze/stream` | `progress`, `heartbeat`, `done`, `error` | `done` carries the report and sets `limited` for partial coverage. |
+| `/ask/stream` | `status`, `token`, `warning`, `done`, `error` | `done.answer` carries the validated answer. Tokens are held until validation completes. |
 
-Reports retain independently supported passages when another passage fails citation or numeric validation. Before rejecting report prose, a local extractive recovery step looks for the complete statement in indexed text from the selected papers. Existing citations and recognized paper-title attributions constrain the search to those papers; uncited text requires a unique source. Matching a number or topic alone is insufficient. Metadata-only records, unselected papers, invalid evidence IDs and table rows are not eligible. Supporting excerpts are appended without renumbering existing evidence, with a 600-token recovery allowance, then normal validation runs again. This adds no model request and does not establish semantic entailment for arbitrary paraphrases; unresolved content still uses bounded repair or rejection. Strict follow-up chat does not use this recovery path. If a rejected prose paragraph contains separately cited sentences, independently passing sentences are retained; uncited sentences do not inherit a neighboring citation, and table rows remain atomic. The rejection marker still triggers repair. Initial validation failures are passed to the first repair request, capped at five 1,000-character excerpts with old evidence IDs removed; repairs must use their current evidence IDs. This adds bounded input to existing repair calls, not an extra verification call. Citation and numeric validation still do not establish semantic entailment. Missing, rejected, or incompletely covered sections can receive up to two targeted repair calls using the budgeted source evidence, selected titles, and requested section names. Repairs produce cited paper-based analysis, rather than generic background expansion, and cannot erase previously represented papers. Only unresolved sections are retried, with specific citation/numeric validation feedback; where paper coverage is missing, the second pass sends only those papers and merges the new entries with previously accepted paragraphs; provider failures stop repair. Repair evidence starts with every source overview and normally stays within 2,200 tokens, adding complete passages only when they fit. Output budgets scale with requested sections up to `REPORT_MAX_TOKENS`. Optional “General guidance” is limited to two sentences and 60 words per section and should relate to selected-paper methods or limitations. The old parenthetical label is removed from display and exports. If completion remains unavailable, supported material and all selected records are retained with one partial-report notice; canned paragraphs are not substituted. Partial/guidance-bearing reports are not cached. Abstract-only, metadata-only and partial-PDF coverage sets `limited` on fresh and cached responses. Proposals remain suggestions, not established findings; invented numerical targets and uncited source claims remain blocked. An empty source index fails analysis instead of returning a completed placeholder report.
+Progress percentages and ETAs are estimates. The client should treat EOF before a terminal event as an interrupted request. Disconnecting signals cancellation, and any already-running parser or embedding work retains its worker slot until it exits.
 
-Report depth scales by selection count. The overall target is 2,200–3,000 words where evidence supports it, with approximately 450–650 words per substantive paper for two selections, 350–500 for three, 280–400 for four, and 220–350 for five across the report. These are model instructions rather than guaranteed lengths. Sections 1–7 request a distinct cited contribution from every selected paper, distributing the selection-specific per-paper allocation across the report plus a short synthesis. Main generation and repair share the same allocation; a retry for one missing paper retains the original selection count rather than adopting a one-paper target. Evidence context shares the budget across selected papers and interleaves methods, results, and limitations retrieval. Metadata-only coverage stays brief; equal attention does not imply equally detailed findings where evidence is unavailable. Repair targets missing paper contributions and very short substantive mentions, rather than expanding every section to meet an overall report length. `REPORT_MAX_TOKENS` defaults to 6,000 (up to 8,192); an existing environment value overrides that default. No canned prose or retrieved-excerpt summaries are injected into report bodies. One Sources appendix retains every selected paper’s full title and link, including uncited records. Unavailable or rejected completion is disclosed once as a partial report. More detail consumes tokens and can take longer. Completion may honor a short provider retry hint (numeric `Retry-After` or an explicit seconds hint in the error, capped at 30 seconds) within the existing attempt/deadline budget, in a worker rather than the SSE event loop.
+## Evidence and availability
 
-An author name or other discovery query is not treated as a requirement that all selected papers share one research subject. Report context reserves an initial passage for each selection, including metadata-only records. The model is instructed to summarize every selection; the application retains all source records in one Sources appendix without inserting stock summaries or quoted-excerpt replacements into the report body. Reports distinguish different domains and offer domain-specific research guidance rather than forcing common methods or contradictions. Metadata supports bibliographic details, not experimental findings. Different tasks or scores do not establish a contradiction, and a single paper does not establish a field-wide trend.
+- Reports validate source citations and numeric claims. They can recover exact supporting excerpts from selected papers or make up to two targeted repair passes. A provider interruption after partial output can return verified sections with a partial-report notice.
+- Abstracts and metadata are labeled according to coverage. Metadata supports bibliographic details. Proposals and general guidance are labeled separately from paper findings.
+- PDF chat defaults to `knowledge_mode: "strict"`. Hybrid mode labels background knowledge separately. Source checks establish support in the supplied material. Use the original papers to assess scientific reliability.
+- `/models` reports free-tier catalog entries and whether credentials are configured. `/runtime-summary` also reflects recent observed failures. These endpoints read local state without making provider requests.
 
-If a provider interrupts an already-started research report, the backend validates the draft locally and returns the supported portion with an incomplete-report warning and `limited: true`. It does not append a second provider's output or spend another generation call to repair the draft. Failure before usable text still uses bounded failover. Legacy PDF chat retains its interruption error contract. A provider or proxy connection loss before the browser receives a terminal event remains an interruption, not successful completion.
-
-PDF chat SSE emits `status`, `token`, optional `warning`, `done`, `error`. Model text is buffered until source validation succeeds or produces a safe abstention. The validated answer is then emitted as one `token` event; `done.answer` is the authoritative complete answer and includes model, time, sources and warnings. A failed or incomplete provider stream emits no raw answer text.
-
-## Knowledge modes and availability
-
-PDF chat defaults to `knowledge_mode: "strict"`; `hybrid_mode` remains supported and conflicting fields are rejected. Factual sentences must match complete sentences in their own cited source, allowing numeric-format and whitespace normalization while preserving case-sensitive units, negation, conditions and datasets. Unsupported paraphrases are rejected rather than treated as entailed. Metadata-only records cannot establish experimental findings. Hybrid background knowledge is labeled separately and is not attributed to documents. Reports can additionally contain explicitly labeled general research guidance and proposed projects, which are not findings from the selected papers. Source matching establishes faithfulness to the supplied text, not its scientific truth or trustworthiness.
-
-Model availability means credentials/policy and recent observed failures, not a live probe or unlimited free quota. Providers marked `disabled` require explicit credit-provider opt-in. No provider calls are made just to render `/models` or the status page. Generation uses one sequential part for two selected papers, two parts for three, and three parts for four or five. Lower `REPORT_MAX_TOKENS` values can divide groups further. Each part keeps source overviews for every selection plus section-relevant passages within a normally 2,200-token evidence budget. Output budgets follow the requested sections’ shares of the whole report and stay under the configured per-call cap. Citations are validated against each part’s own evidence before merging into one report. Selection-wide word targets are not multiplied by the number of parts. Requests use bounded failover; targeted repair can add calls as described above. Smaller requests do not guarantee lower total token usage, and provider quotas can still delay or interrupt completion. Progress tracking itself makes no additional LLM requests.
-
-Report citations use short source numbers with page references where available. A Sources appendix retains each full paper title and link. Copy/download and on-screen formatting preserve table separators and separate guidance paragraphs from preceding lists.
+Reports use one generation group for two papers, two for three, and three for four or five. Lower `REPORT_MAX_TOKENS` values can split groups further. The default cap is 6,000 output tokens per call. Each group retains coverage of all selected sources, and the final Sources appendix lists each paper.
