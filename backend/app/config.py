@@ -3,6 +3,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from pydantic import AliasChoices, Field, SecretStr, computed_field, model_validator
@@ -123,6 +124,10 @@ class Settings(BaseSettings):
     llm_report_max_calls: int = Field(default=12, ge=1, le=36)
     llm_report_deadline_seconds: float = Field(default=150, ge=5, le=600)
     max_concurrent_requests: int = Field(default=4, ge=1, le=32)
+    pdf_extraction_mode: Literal["native", "hybrid", "ocr"] = "hybrid"
+    ocr_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    ocr_memory_limit_mb: int = Field(default=2048, ge=256, le=4096)
+    ocr_auto_download: bool = True
     max_pdf_pages: int = Field(default=200, ge=1, le=1000)
     pdf_memory_limit_mb: int = Field(default=512, ge=128, le=4096)
     max_extracted_chars: int = Field(default=500000, ge=1000, le=2000000)

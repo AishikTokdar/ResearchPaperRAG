@@ -13,6 +13,7 @@ langchain-text-splitters>=1.2.0,<2.0.0
 faiss-cpu>=1.16.0,<2.0.0
 requests>=2.34.2,<3.0.0
 sentence-transformers>=6.3.0,<7.0.0
+liteparse==2.21.5
 pypdf>=6.21.4,<7.0.0
 python-dotenv>=1.2.4,<2.0.0
 httpx>=0.28.1,<0.29.0

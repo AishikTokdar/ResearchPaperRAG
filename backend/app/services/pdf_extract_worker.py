@@ -12,22 +12,30 @@ def extract(path: str, max_pages: int, max_chars: int) -> dict:
     if total > max_pages:
         raise ValueError("PDF exceeds the page limit")
     pages = []
+    candidates = []
     chars = 0
     for number, page in enumerate(reader.pages):
         contents = page.get_contents()
-        if contents is not None and len(contents.get_data()) > 10_000_000:
+        stream = contents.get_data() if contents is not None else b""
+        if len(stream) > 10_000_000:
             raise ValueError("PDF page exceeds the content processing limit")
-        text = page.extract_text(extraction_mode="layout") or ""
+        try:
+            text = page.extract_text(extraction_mode="layout") or ""
+        except (ValueError, KeyError, TypeError, IndexError):
+            # Broken font mappings can still render in PDFium.
+            text = ""
         chars += len(text)
         if chars > max_chars:
             raise ValueError("PDF exceeds the extracted text limit")
+        if stream.strip() and (
+            not text.strip()
+            or text.count("\ufffd") * 10 > len(text)
+            or (sum(c.isalnum() for c in text) < 80 and (b"Do" in stream or b"BI" in stream))
+        ):
+            candidates.append(number)
         if text.strip():
             pages.append({"page": number, "text": text.strip()})
-    if not pages:
-        raise ValueError(
-            "No selectable text was found. Use an OCR-processed PDF for scanned documents."
-        )
-    return {"pages": pages, "total_pages": total, "complete": len(pages) == total}
+    return {"pages": pages, "total_pages": total, "candidates": candidates}
 
 
 if __name__ == "__main__":

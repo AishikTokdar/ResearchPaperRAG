@@ -544,6 +544,7 @@ class PaperFetcher:
             if not abstract or abstract.startswith(("Abstract unavailable", "PubMed ID:"))
             else "abstract_only"
         )
+        paper.pop("ocr_pages", None)
         if pdf_url:
             try:
                 data = download_pdf(pdf_url)
@@ -551,6 +552,11 @@ class PaperFetcher:
                 extracted_text = "\n\n".join(
                     f"--- Page {page['page'] + 1} ---\n{page['text']}" for page in parsed["pages"]
                 )
+                paper["ocr_pages"] = [
+                    page["page"]
+                    for page in parsed["pages"]
+                    if page.get("extraction_method") == "ocria-nano"
+                ]
                 paper["evidence_scope"] = "full_text" if parsed["complete"] else "partial_full_text"
             except Exception:
                 pass

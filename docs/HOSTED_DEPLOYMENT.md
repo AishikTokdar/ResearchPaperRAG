@@ -19,6 +19,12 @@ In Space **Settings → Variables and secrets** configure:
 
 The platform-provided `SPACE_HOST` is also accepted automatically after validating its `.hf.space` hostname. Use the actual runtime domain from your Space, not the `huggingface.co/spaces/...` repository page. Do not use wildcard CORS values; add preview deployment origins explicitly if needed. API keys stay on Hugging Face, never in frontend settings.
 
+### Verify scanned documents on Spaces
+
+Rebuild with the updated requirements and entire `app/` directory, including both PDF workers. Gradio Spaces use the default hybrid mode. The first scan downloads the pinned Nano 1 package over HTTPS. Use a writable `LITEPARSE_MODEL_DIR` if the default cache is unavailable, for example `/tmp/researchrag-liteparse`. Ephemeral caches can be lost on restart. Docker Spaces using the root Dockerfile download the package at build time under [the Space runtime UID](https://huggingface.co/docs/hub/spaces-sdks-docker#permissions).
+
+Check `/health`, then upload a mixed PDF with a distinctive result visible only in a scanned second page. Run gap analysis and ask for that result. Verify the citation points to page 2. A healthy API alone does not exercise OCR. See [OCR configuration and diagnostics](DEPLOYMENT.md#hybrid-pdf-extraction).
+
 Browser access requires a publicly reachable Space or a separately configured authenticated gateway. Keep Hugging Face access tokens out of frontend assets. Restarting the Space clears in-memory research sessions, so start a new search and analysis after a restart.
 
 ## Vercel

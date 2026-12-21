@@ -44,6 +44,7 @@ class PDFProcessor:
                 page_content=page["text"],
                 metadata={
                     "page": page["page"],
+                    "extraction_method": page.get("extraction_method", "native"),
                     "evidence_scope": "full_text" if parsed["complete"] else "partial_full_text",
                 },
             )

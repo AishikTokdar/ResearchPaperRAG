@@ -25,6 +25,10 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 
 Open `/` for the backend status page and usage counters. Use `/health` for liveness and `/docs` for the interactive API reference.
 
+## Scanned papers
+
+The shared PDF reader uses native text first. Hybrid mode downloads OCRia-nano-1 and ONNX Runtime on the first page that needs OCR. Allow outbound HTTPS and a writable model cache. Review the [model license](https://www.llamaindex.ai/blog/introducing-ocria-nano-1) before enabling downloads. Set `PDF_EXTRACTION_MODE=native` to disable OCR or `OCR_AUTO_DOWNLOAD=false` to require preinstalled weights. See the [OCR guide](https://github.com/AishikTokdar/ResearchPaperRAG/blob/main/docs/DEPLOYMENT.md#hybrid-pdf-extraction).
+
 ## Hugging Face Spaces
 
 Upload the backend files to the root of a Gradio Space. Keep this README with `app.py`, `app/`, `requirements.txt`, and `requirements-api.txt`. Store provider keys in Space Secrets. Set `CORS_ORIGINS` to the exact frontend origin and exclude local environment files, virtual environments, caches, and document indexes from the upload.

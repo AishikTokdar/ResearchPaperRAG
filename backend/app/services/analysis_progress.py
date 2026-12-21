@@ -45,12 +45,14 @@ def prepare_analysis(
             settings.embedding_chunk_tokens,
             settings.embedding_overlap_tokens,
             settings.max_pdf_pages,
+            settings.pdf_extraction_mode,
             settings.max_extracted_chars,
         ]
         identity = json.dumps(
             {
                 "papers": [
-                    {k: v for k, v in paper.items() if k != "evidence_scope"} for paper in papers
+                    {k: v for k, v in paper.items() if k not in ("evidence_scope", "ocr_pages")}
+                    for paper in papers
                 ],
                 "uploads": [(name, hashlib.sha256(data).hexdigest()) for name, data in uploads],
                 "profile": profile,
@@ -110,7 +112,7 @@ def prepare_analysis(
                 result = processor.process_uploaded_file(data, name)
             except ValueError:
                 raise UploadedPaperError(
-                    f'Could not read "{name[:120]}". Use an unencrypted PDF with selectable text.'
+                    f'Could not read "{name[:120]}". Use an unencrypted PDF with selectable text or a clear scan.'
                 ) from None
             paper = {
                 "id": "upload_" + hashlib.sha256(name.encode() + data).hexdigest(),

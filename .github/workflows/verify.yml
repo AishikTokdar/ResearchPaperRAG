@@ -25,7 +25,11 @@ jobs:
         run: |
           python -m pip install 'torch>=2.6,<3' --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r backend/requirements-dev.txt
-      - name: Backend checks
+      - name: Cache Nano 1 outside the PDF processing timeout
+        run: python -c "import sys; sys.path.insert(0, 'backend/app/services'); from ocr_worker import ensure_model; ensure_model(True)"
+      - name: Backend checks including CPU OCR
+        env:
+          RUN_NANO_OCR: '1'
         run: python -B scripts/check_backend.py
       - name: Audit installed API dependency profile
         run: python -B scripts/audit_core.py
