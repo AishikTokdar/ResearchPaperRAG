@@ -19,6 +19,7 @@ ResearchPaperRAG is a literature review workspace for comparing a focused set of
 
 - **Find papers** across arXiv, Crossref, Semantic Scholar, OpenAlex, PubMed, and DOAJ.
 - **Analyze sources** by selecting search results or uploading PDFs. The backend combines keyword and vector search to retrieve evidence for each report.
+- **Read scanned pages** with [hybrid PDF extraction](#scanned-pdfs-and-tables). OCRia-nano-1 runs locally on the backend CPU for uploads and downloaded papers.
 - **Review and share findings** with source citations, follow-up questions, and exports to PDF, Markdown, and plain text.
 
 ## Your first report
@@ -28,6 +29,14 @@ ResearchPaperRAG is a literature review workspace for comparing a focused set of
 3. Open a citation to inspect its source. Ask a follow-up or export the report as PDF, Markdown, or plain text.
 
 See the [user guide](docs/USAGE.md) for model selection, missing full text, and session controls.
+
+## Scanned PDFs and tables
+
+Uploads and gap analysis use native PDF text first. When a page has little or no readable text, the backend runs OCRia-nano-1 on its CPU. The first scan may download the model. No separate OCR API key is needed.
+
+For digital papers with tables, set `PDF_EXTRACTION_MODE=ocr` on the backend, restart it and upload the papers again. This requests layout extraction on every page. When all selected papers have usable passages and table rows within the evidence budget, each of the eight report sections pairs them with separate page citations. Select a citation to check the filename and page against the original PDF.
+
+See [how to review table evidence](docs/USAGE.md#scanned-papers-and-table-evidence) and [OCR setup and limits](docs/DEPLOYMENT.md#hybrid-pdf-extraction).
 
 ## Run locally
 

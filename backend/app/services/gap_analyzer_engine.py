@@ -43,6 +43,7 @@ from .report_presentation import (
     thin_paper_analysis,
 )
 from .request_limits import run_bounded_worker
+from .scan_report import ScanEvidence
 from .vector_store import get_local_embeddings
 
 REPORT_SECTIONS = [
@@ -59,6 +60,7 @@ REPORT_SECTIONS = [
 REPORT_PROMPT = """You are an academic research assistant. Ground paper-specific claims ONLY in the supplied evidence.
 For factual findings, copy complete source sentences verbatim, preserving negation,
 conditions, datasets and units, and cite them. Do not paraphrase findings or splice metrics.
+For tables quote complete labeled rows exactly, including all column names and values, with a citation per row.
 Put your own interpretation and study designs in explicitly labeled 'Proposed research:'
 or 'Hypothesis:' paragraphs in sections 6–8; these are proposals, never verified findings.
 Write a detailed analytical Markdown report using these exact section headings:
@@ -149,6 +151,9 @@ class GapAnalyzerEngine:
                             metadata={
                                 **common,
                                 "page": int(pages[i]) - 1,
+                                "extraction_method": "ocria-nano"
+                                if int(pages[i]) - 1 in paper.get("ocr_pages", ())
+                                else "native",
                                 "section": f"Page {pages[i]}",
                             },
                         )
@@ -200,7 +205,7 @@ class GapAnalyzerEngine:
 
     def _report_documents(self, topic: str) -> list[Document]:
         groups = [
-            self._get_balanced_documents(f"{topic} {section}", top_k_per_paper=2)
+            self._get_balanced_documents(f"{topic} {section}", top_k_per_paper=3)
             for section in (
                 "objectives contributions methods",
                 "results datasets evaluation metrics",
@@ -220,6 +225,9 @@ class GapAnalyzerEngine:
             selections.append(fit_evidence(options, budget // len(anchors)))
         balanced = [group[index] for index in range(max(map(len, selections), default=0))
                     for group in selections if index < len(group)]
+        if len(anchors) == 1 and sum(len(d.page_content.split()) for d in self.documents) <= 500:
+            if any(d.metadata.get("extraction_method") == "ocria-nano" for d in self.documents):
+                return fit_evidence(self.documents, budget)
         return fit_evidence([*balanced, *candidates], budget)
 
     @staticmethod
@@ -622,7 +630,10 @@ to meet a length target. Finish the requested sections and stop.
         if not docs:
             raise ValueError("No source content is available for analysis. Reload the selected papers.")
         batches = section_batches(len(self._source_overviews(docs)), get_settings().report_max_tokens)
-        if len(batches) == 1:
+        scan = self._scan_evidence(docs, topic)
+        if scan:
+            report = self._scan_report(topic, docs, model_name, scan)
+        elif len(batches) == 1:
             report = self._cached_generate(
                 self._report_prompt(docs), topic, docs, model_name, "gap_report", get_settings().report_max_tokens
             )
@@ -630,6 +641,43 @@ to meet a length target. Finish the requested sections and stop.
             report = self._generate_report_parts(topic, docs, model_name, batches)
         report = self._coverage_note(report, docs)
         self._set_topic(topic)
+        return report
+
+    def _scan_evidence(self, docs: list[Document], topic: str) -> ScanEvidence | None:
+        budget = get_settings().context_token_budget
+        return ScanEvidence.collect(docs, budget) or ScanEvidence.comparison(self.documents, topic, budget)
+
+    def _scan_report(self, topic: str, docs: list[Document], model: str, scan: ScanEvidence) -> str:
+        limit = min(1800, get_settings().report_max_tokens)
+        key = self._generation_key(scan.prompt, topic, scan.evidence + str(scan.refs), model, limit)
+        with self._cache_lock:
+            if cached := self._cache.get(key):
+                return cached
+        response, used, warnings = self.llm.generate_text(
+            scan.prompt, topic, scan.evidence, model, "gap_report", limit
+        )
+        sections = scan.validate(response)
+        missing = sorted(set(range(1, 9)) - sections.keys())
+        if missing:
+            try:
+                repair, _, notices = self.llm.generate_text(
+                    scan.prompt + f"\nRepair ONLY sections {missing}. Use four fields for 1-7 and six for 8. "
+                    "The fourth field must end in a question mark. Use no digits in generated prose.",
+                    topic, scan.evidence, used or model, "report_section_repair", limit,
+                )
+                for n, body in scan.validate(repair).items():
+                    if n in missing:
+                        sections[n] = body
+                warnings.extend(w for w in notices if w not in warnings)
+            except GenerationBlocked:
+                raise
+            except RuntimeError:
+                if not sections:
+                    raise
+        report = scan.render(sections)
+        if warnings:
+            return report + "\n\n> " + " ".join(warnings)
+        self._remember(key, report)
         return report
 
     async def stream_gap_report(
@@ -651,6 +699,15 @@ to meet a length target. Finish the requested sections and stop.
         }
         if not docs:
             raise ValueError("No source content is available for analysis. Reload the selected papers.")
+        if scan := self._scan_evidence(docs, topic):
+            yield {"stage": "generate", "percent": 60,
+                   "message": "Matching scanned passages and table rows to the eight sections"}
+            report = await run_bounded_worker(self._scan_report, topic, docs, model_name, scan)
+            completed = self._verified_sections(report)
+            yield {"stage": "verify", "percent": 99, "message": "Checked page citations",
+                   "report": self._coverage_note(report, docs), "sections_completed": completed,
+                   "limited": len(completed) != 8 or self._limited_coverage(docs)}
+            return
         evidence, citations = format_evidence(docs)
         prompt = self._report_prompt(docs)
         key = self._generation_key(

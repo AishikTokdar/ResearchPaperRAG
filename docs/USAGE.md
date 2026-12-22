@@ -11,6 +11,16 @@ Start with the [local setup](../README.md#run-locally) or choose a [deployment o
 
 If a paper's full text is unavailable, the report may rely on its abstract or bibliographic record. Reports indicate when coverage is limited. Upload the full PDF if you have access and need a more complete comparison.
 
+## Scanned papers and table evidence
+
+The default hybrid reader can skip images on text-heavy pages. To recover tables on those pages, use [full-page OCR](DEPLOYMENT.md#hybrid-pdf-extraction) and reprocess the PDFs. Page references count from the first page of the file. The source inspector shows the filename and page for uploads. Check figures, units and signs against the PDF, especially on low-resolution scans. OCR does not reconstruct data from charts.
+
+For a short scan with up to 500 words of selected evidence, the model can choose passages and table rows for all eight sections. The server inserts the cited text and values. It calculates ranges only for matching columns and units on the same page.
+
+For a comparison, each paper needs a distinct title, page-numbered text and a reconstructed numeric table. The model chooses one passage and one row per paper for each section from up to four sentences and three rows per paper. If a selection is invalid, the server requests one correction and marks any remaining gaps as partial. If the evidence is unavailable or exceeds the context budget, the regular report planner handles the comparison.
+
+Read the questions and proposed studies as hypotheses. A passage and a row from the same paper may describe different experiments. Compare table captions, datasets and evaluation protocols before drawing conclusions across studies.
+
 ## Troubleshooting
 
 | What you see | What to check |

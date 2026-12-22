@@ -282,7 +282,9 @@ export function ReportRenderer({ report: rawReport, topic }: ReportRendererProps
                 <>
                   <p>{location ? `Source ${source} / Page ${location}` : citation.label}</p>
                   <h3>{sourceTitle || citation.label}</h3>
-                  <a href={citation.url} target="_blank" rel="noopener noreferrer" className="xray-citation-link">Open source <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
+                  {citation.url ? (
+                    <a href={citation.url} target="_blank" rel="noopener noreferrer" className="xray-citation-link">Open source <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
+                  ) : <p>Uploaded PDF</p>}
                 </>
               ) : <p>Select a citation in the report to inspect its source.</p>}
             </div>
@@ -794,6 +796,18 @@ function RichInlineText({ text }: { text: string }) {
         </code>
       );
     } else if (m[7] !== undefined && m[7].length > 1) {
+      const upload = m[7].trim();
+      if (citationInspector && /^.+\.pdf - Page [1-9]\d*$/i.test(upload)) {
+        parts.push(
+          <button type="button" key={key} aria-controls="report-source-inspector" className="xray-citation-trigger"
+            aria-pressed={citationInspector.selected?.label === upload}
+            onClick={(event) => citationInspector.inspect({ label: upload, url: "" }, event.currentTarget)}>
+            {upload}
+          </button>
+        );
+        lastIndex = m.index + full.length;
+        continue;
+      }
       const cleanCitationText = m[7].replace(/[*_]/g, "").trim();
       const isEvidenceId = /^E\d+$/i.test(cleanCitationText);
       parts.push(
