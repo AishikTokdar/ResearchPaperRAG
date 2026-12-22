@@ -82,4 +82,7 @@ jobs:
           docker compose --env-file backend/.env up -d
           trap 'docker compose --env-file backend/.env logs; docker compose --env-file backend/.env down' EXIT
           docker compose --env-file backend/.env exec -T frontend nginx -t
-          curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://localhost/health
+          curl --fail --show-error --silent --retry 15 --retry-all-errors \
+            --retry-delay 2 --retry-max-time 45 --connect-timeout 2 --max-time 5 \
+            --output "$RUNNER_TEMP/health.json" http://127.0.0.1/health
+          jq -e '.status == "healthy"' "$RUNNER_TEMP/health.json"
